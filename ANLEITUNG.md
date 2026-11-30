@@ -155,6 +155,10 @@ und der Ordner `VisualKompressor`. Wenn ja, alles richtig.
 
 Steht stattdessen irgendwo `error`, schau in [Abschnitt 8](#8-wenn-etwas-schiefgeht).
 
+> **Abkürzung:** Statt der Befehle oben kannst du auch einfach im Ordner `C:\Dev\Kompressor`
+> doppelt auf **`Update-VisualKompressor.bat`** klicken. Wie das genau abläuft, steht in
+> [Abschnitt 6](#6-später-updates-holen-und-neu-bauen).
+
 ---
 
 ## 5. In FL Studio laden und testen
@@ -178,7 +182,37 @@ Am besten mit einem Screenshot und was du genau gemacht hast.
 
 ## 6. Später: Updates holen und neu bauen
 
-Wenn Claude etwas geändert hat, sagt Claude dir Bescheid. Dann:
+Wenn Claude etwas geändert hat, sagt Claude dir Bescheid.
+
+### Am einfachsten: Doppelklick auf `Update-VisualKompressor.bat`
+
+Im Ordner `C:\Dev\Kompressor` liegt die Datei **`Update-VisualKompressor.bat`**.
+Die macht alles auf einmal:
+
+1. **FL Studio schließen.** (Die Datei merkt es auch und erinnert dich daran.)
+2. Im Explorer `C:\Dev\Kompressor` öffnen → **Doppelklick auf `Update-VisualKompressor.bat`**.
+3. Ein schwarzes Fenster geht auf und holt die neueste Version von GitHub (`git pull`).
+4. Dann fragt Windows **„Möchten Sie zulassen, dass …?“** → **Ja** klicken.
+   Das sind die Admin-Rechte zum Installieren. Danach geht ein **zweites** schwarzes Fenster
+   auf, in dem das Plugin gebaut wird. Das erste Fenster schließt sich von selbst.
+5. Warten, bis **„Fertig! Visual Kompressor ist installiert“** erscheint →
+   eine Taste drücken → FL Studio öffnen.
+
+Gut zu wissen:
+
+- Die Datei findet Visual Studio und CMake selbst. Du brauchst dafür **keine**
+  Developer PowerShell.
+- Sie geht immer in den richtigen Ordner (`VisualKompressor`), egal von wo du sie startest.
+  Sie muss nur im Repo-Ordner liegen bleiben (nicht woandershin verschieben; eine
+  **Verknüpfung** auf den Desktop ist aber okay: Rechtsklick → Senden an → Desktop).
+- Wenn **Git nicht installiert** ist (du nur GitHub Desktop hast), überspringt sie den
+  Download und sagt dir, dass du vorher in GitHub Desktop auf **Fetch origin** und
+  **Pull origin** klicken sollst. Danach einfach eine Taste drücken, dann baut sie weiter.
+- Bei einem Fehler bleibt das Fenster offen. Dann die letzten 20–30 Zeilen markieren,
+  kopieren und Claude schicken.
+- Die Datei funktioniert auch beim allerersten Bauen (Abschnitt 4).
+
+### Von Hand (falls du sehen willst, was passiert)
 
 1. **FL Studio schließen.**
 2. **Developer PowerShell for VS 2022 als Administrator** öffnen (wie in Abschnitt 4).

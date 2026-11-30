@@ -20,6 +20,11 @@ gebaut mit [JUCE](https://juce.com) 8.0.9 und CMake.
 
 ## Kurzfassung (Windows, für wenn du es schon mal gemacht hast)
 
+**FL Studio schließen**, dann im Repo-Ordner doppelt auf **`Update-VisualKompressor.bat`** klicken
+und bei der Windows-Frage „Ja“ sagen. Die Datei holt die neueste Version, baut und installiert.
+
+Oder von Hand:
+
 In der **Developer PowerShell for VS, als Administrator**:
 
 ```powershell
@@ -39,6 +44,7 @@ Danach in FL Studio: **Options → Manage plugins → Find installed plugins**.
 Kompressor/
 ├── README.md          ← diese Datei
 ├── ANLEITUNG.md       ← ausführliche Anleitung für Einsteiger
+├── Update-VisualKompressor.bat ← Doppelklick: holen, bauen, installieren
 └── VisualKompressor/
     ├── CMakeLists.txt ← Bau-Rezept (lädt JUCE automatisch herunter)
     ├── README.md      ← was das Plugin kann, Regler, wie es funktioniert
