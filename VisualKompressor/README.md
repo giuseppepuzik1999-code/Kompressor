@@ -1,0 +1,141 @@
+# Visual Kompressor (VST3 für FL Studio)
+
+Ein Kompressor mit viel visuellem Feedback: Man sieht live, was der Kompressor mit dem Signal macht.
+
+![Visual Kompressor](screenshot.png)
+
+## Was man sieht
+
+**1. Wellenform (links, läuft von rechts nach links, ca. 4 Sekunden)**
+
+- **Grau-blau** = das Signal *vor* dem Kompressor (Eingang)
+- **Orange** = das Signal *nach* dem Kompressor (Ausgang)
+- Wo Grau über Orange hinausragt, wurde leiser gemacht. Genau das ist die Kompression.
+- **Gelbe gestrichelte Linie** = Threshold. Was darüber liegt, wird angepackt.
+- Die Höhe ist in dB skaliert (nicht linear), damit auch leise Stellen sichtbar sind.
+
+**2. Gain-Reduction-Streifen (oben über der Wellenform)**
+
+- Die **rote Linie** zeigt, wie viel dB gerade abgesenkt wird (oben 0 dB, unten -24 dB).
+- Hier sieht man Attack und Release richtig gut: schneller Absturz beim Kick (Attack),
+  langsames Zurückkommen danach (Release). Dreh mal am Release-Regler und schau zu.
+
+**3. Kompressorkurve (Mitte)**
+
+- x-Achse = Eingangspegel, y-Achse = Ausgangspegel, beides in dB.
+- Die **orange Kurve** ist die Kennlinie. Sie ändert sich sofort, wenn du Threshold,
+  Ratio, Knee oder Makeup drehst. Unter dem Threshold läuft sie parallel zur grauen
+  1:1-Linie (nichts passiert), darüber wird sie flacher (je höher die Ratio, desto flacher).
+- Der **gelb hinterlegte Bereich** ist das Knee (weicher Übergang).
+- Der **weiße Punkt** zeigt, wo das Signal *gerade* ist. Die **rote senkrechte Linie**
+  darüber ist die aktuelle Absenkung.
+- Wenn der Punkt nicht genau auf der Kurve sitzt, ist das kein Fehler: Das ist Attack/Release
+  in Aktion. Beim Kick „hinkt“ der Kompressor kurz hinterher (Punkt über der Kurve),
+  danach hält er noch etwas fest (Punkt unter der Kurve).
+
+**4. GR-Balken (rechts)** – die aktuelle Gain Reduction als Zahl und Balken.
+
+> Hinweis zu **Mix**: Die Anzeigen zeigen die Absenkung des Kompressors selbst.
+> Bei Mix unter 100 % wird das trockene Signal dazugemischt, der Ausgang (orange) ist dann
+> entsprechend weniger stark komprimiert.
+
+## Regler
+
+| Regler    | Bereich          | Was er macht |
+|-----------|------------------|--------------|
+| Threshold | -60 … 0 dB       | Ab diesem Pegel fängt der Kompressor an zu arbeiten |
+| Ratio     | 1:1 … 20:1       | Wie stark komprimiert wird (4:1 = 4 dB rein über Threshold → 1 dB raus) |
+| Knee      | 0 … 24 dB        | 0 = harter Einsatz, größer = weicherer, unauffälligerer Übergang |
+| Attack    | 0,1 … 200 ms     | Wie schnell er zupackt (kurz = Transienten weg, lang = mehr Punch) |
+| Release   | 5 … 2000 ms      | Wie schnell er wieder loslässt |
+| Makeup    | -12 … +24 dB     | Lautstärke nach dem Komprimieren wieder anheben |
+| Mix       | 0 … 100 %        | Dry/Wet für Parallelkompression (100 % = nur komprimiert) |
+
+Alle Regler lassen sich in FL Studio automatisieren und werden mit dem Projekt gespeichert.
+
+## Bauen unter Windows (einmalig einrichten)
+
+1. **Visual Studio 2022 Community** installieren (kostenlos):
+   https://visualstudio.microsoft.com/de/vs/community/
+   Im Installer den Workload **„Desktopentwicklung mit C++“** anhaken.
+   Damit sind Compiler und CMake schon dabei.
+2. Das GitHub-Repo nach `C:\Dev\Kompressor` holen (wie das geht, steht ausführlich in
+   [ANLEITUNG.md](../ANLEITUNG.md)). Dieses Plugin liegt dann in `C:\Dev\Kompressor\VisualKompressor`.
+
+## Bauen und automatisch installieren
+
+Das Plugin wird nach dem Bauen **automatisch** nach
+`C:\Program Files\Common Files\VST3\` kopiert. Dafür braucht Windows Admin-Rechte:
+
+Im Startmenü **„Developer PowerShell for VS“** suchen → Rechtsklick →
+**„Als Administrator ausführen“**. Dann eingeben:
+
+```powershell
+cd C:\Dev\Kompressor\VisualKompressor
+cmake -B build -A x64
+cmake --build build --config Release
+```
+
+Beim ersten Mal lädt CMake JUCE automatisch aus dem Internet herunter (ca. 100 MB),
+das dauert ein paar Minuten. Danach geht es schneller.
+
+Am Ende der Ausgabe sollte eine Zeile wie
+`-- Installing: C:/Program Files/Common Files/VST3/Visual Kompressor.vst3/...` stehen. Fertig.
+
+> **Fehler „Visual Studio 17 2022 could not find any instance“ o. Ä.?**
+> Dann hast du eine andere Visual-Studio-Version. Lass die Option `-G "..."` einfach weg
+> (wie oben), dann nimmt CMake automatisch das installierte Visual Studio.
+> Wenn du vorher schon mit falscher Einstellung probiert hast, lösch zuerst den Ordner `build`.
+
+> **Fehler „Permission denied“ / „Zugriff verweigert“ beim Kopieren?**
+> Die PowerShell wurde nicht als Administrator gestartet. Schließen, als Administrator neu öffnen,
+> den Build-Befehl nochmal ausführen. Oder FL Studio ist noch offen und hält die Datei fest: FL Studio schließen.
+
+> **Keine „Installing“-Zeile, dafür irgendwo `error`?**
+> Dann ist das Bauen abgebrochen und es wurde nichts installiert. Die Zeilen mit `error` an Claude schicken.
+
+Das gebaute Plugin liegt zusätzlich hier:
+`build\VisualKompressor_artefacts\Release\VST3\Visual Kompressor.vst3`
+
+## In FL Studio laden
+
+1. FL Studio öffnen → **Options → Manage plugins** → **Find installed plugins** (bzw. „Start scan“).
+2. Im Mixer auf einen freien Insert-Slot klicken → **Visual Kompressor** auswählen
+   (zu finden unter Hersteller „Bebe Audio“).
+
+Tipp: Wenn du den Code änderst und neu baust, FL Studio vorher schließen,
+sonst ist die Datei gesperrt und kann nicht überschrieben werden.
+
+## Wie funktioniert der Kompressor? (für Neugierige)
+
+Die Kompression steckt in
+`Source/PluginProcessor.cpp` (Funktion `processBlock`). Pro Sample:
+
+1. **Pegel messen** – der lautere der beiden Kanäle (Stereo-Link), in dB umgerechnet.
+2. **Kennlinie** (`computeGainReductionDb`) – wie viel dB abgesenkt werden soll.
+3. **Glätten** – mit Attack bzw. Release.
+4. **Anwenden** – Signal × Reduktion × Makeup, gemischt nach Mix.
+5. **Für die Anzeige sammeln** – Alle ca. 7 ms werden Eingangs-Spitze, Ausgangs-Spitze
+   und größte Absenkung zu einem kleinen Paket (`ScopeFrame`) zusammengefasst.
+
+### Wie kommen die Daten sicher zur Oberfläche?
+
+Der Audio-Thread darf nie warten, sonst knackst es. Deshalb gibt es die `ScopeFifo`
+(in `PluginProcessor.h`): eine Warteschlange mit fest reserviertem Speicher, ohne Locks.
+Der Audio-Thread legt Pakete hinein, die Oberfläche holt sie 60× pro Sekunde ab.
+Ist das Plugin-Fenster zu und die Schlange voll, werden Pakete einfach verworfen.
+
+Die Kurve wird mit **derselben Funktion** `computeGainReductionDb` gezeichnet, die auch
+den Ton macht. Was du siehst, ist also genau das, was du hörst.
+
+## Dateien
+
+```
+VisualKompressor/
+├── CMakeLists.txt          Build-Konfiguration (Name, Hersteller, Format, PLUGIN_CODE Vkmp)
+├── screenshot.png
+└── Source/
+    ├── PluginProcessor.h/.cpp   Audio-Verarbeitung, Parameter, ScopeFifo
+    ├── PluginEditor.h/.cpp      Fenster, Regler, holt die Daten ab
+    └── Visualisers.h/.cpp       Wellenform, Kompressorkurve, GR-Balken
+```

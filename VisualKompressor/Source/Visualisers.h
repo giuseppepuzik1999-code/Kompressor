@@ -1,0 +1,84 @@
+#pragma once
+
+#include <juce_gui_basics/juce_gui_basics.h>
+#include "PluginProcessor.h"
+#include <vector>
+
+//==============================================================================
+// Farben, die ueberall in der Oberflaeche benutzt werden.
+//==============================================================================
+namespace Colours
+{
+    const juce::Colour background { 0xff1e2128 };
+    const juce::Colour panel      { 0xff2a2e37 };
+    const juce::Colour grid       { 0xff3a3f4a };
+    const juce::Colour input      { 0xff6f7d95 };   // Signal vor dem Kompressor (grau-blau)
+    const juce::Colour accent     { 0xffff8a3d };   // Signal nach dem Kompressor (orange)
+    const juce::Colour reduction  { 0xffff4d6d };   // Gain Reduction (rot)
+    const juce::Colour threshold  { 0xfff5d76e };   // Threshold-Linie (gelb)
+    const juce::Colour text       { 0xffe6e6e6 };
+    const juce::Colour dimText    { 0xff9aa0aa };
+}
+
+//==============================================================================
+// Laufende Wellenform: Eingang (grau) und Ausgang (orange) uebereinander,
+// dazu von oben die Gain Reduction als rote Flaeche und die Threshold-Linie.
+// Hoehe in dB (nicht linear), damit man die Kompression gut sieht.
+//==============================================================================
+class WaveformScope : public juce::Component
+{
+public:
+    WaveformScope();
+
+    void addFrame (const ScopeFrame& frame);   // neue Spalte rechts anhaengen
+    void setThresholdDb (float newThresholdDb);
+    void paint (juce::Graphics&) override;
+
+    static constexpr float minDb = -60.0f;     // unterster angezeigter Pegel
+    static constexpr float maxGrDb = 24.0f;    // GR-Skala von oben (0 … 24 dB)
+
+private:
+    std::vector<ScopeFrame> history;           // Ringpuffer, nur im GUI-Thread benutzt
+    int   writeIndex  = 0;
+    float thresholdDb = -18.0f;
+};
+
+//==============================================================================
+// Kompressorkurve (Kennlinie): x = Eingangspegel, y = Ausgangspegel.
+// Aendert sich live mit Threshold/Ratio/Knee/Makeup. Der Punkt zeigt, wo
+// das Signal gerade liegt, die rote Linie darunter, wie viel abgesenkt wird.
+//==============================================================================
+class TransferCurve : public juce::Component
+{
+public:
+    TransferCurve() { for (auto& t : trail) t = { -120.0f, -120.0f }; }
+    void setParameters (float thresholdDb, float ratio, float kneeDb, float makeupDb);
+    void setLevel (float inputDb, float gainReductionDb);
+    void paint (juce::Graphics&) override;
+
+    static constexpr float minDb = -60.0f;
+    static constexpr float maxDb = 6.0f;
+
+private:
+    juce::Point<float> dbToPoint (juce::Rectangle<float> area, float inDb, float outDb) const;
+
+    float thresholdDb = -18.0f, ratio = 4.0f, kneeDb = 6.0f, makeupDb = 0.0f;
+    float inputDb = -120.0f, gainReductionDb = 0.0f;
+
+    // Kleine Spur hinter dem Punkt (letzte Positionen)
+    static constexpr int trailLength = 24;
+    juce::Point<float> trail[trailLength];   // (inDb, outDb)
+    int trailIndex = 0;
+};
+
+//==============================================================================
+// Senkrechte Anzeige fuer die Gain Reduction (wie viel der Kompressor gerade absenkt).
+//==============================================================================
+struct GainReductionMeter : public juce::Component
+{
+    void paint (juce::Graphics&) override;
+    void setValueDb (float newDb);
+
+    float valueDb   = 0.0f;
+    static constexpr float maxDb = 24.0f;
+};

@@ -1,0 +1,10 @@
+# Build-Ordner und Editor-Kram nicht ins Repo
+build/
+build-*/
+.vs/
+.vscode/
+.idea/
+*.user
+*.zip
+.DS_Store
+Thumbs.db
