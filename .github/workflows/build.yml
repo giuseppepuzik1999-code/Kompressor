@@ -36,7 +36,10 @@ jobs:
             artifact: VisualKompressor-Windows-VST3
             cmake_args: -A x64
           - name: macOS
-            os: macos-latest
+            # Intel-Mac-Runner: macos-latest (Apple Silicon) bekam wegen
+            # Kapazitaetsengpaessen bei GitHub keinen Rechner zugeteilt.
+            # Das Plugin wird trotzdem Universal gebaut (laeuft auf allen Macs).
+            os: macos-15-intel
             artifact: VisualKompressor-macOS-VST3
             # Universal: laeuft auf Apple-Silicon- und Intel-Macs
             cmake_args: -DCMAKE_BUILD_TYPE=Release "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64"
