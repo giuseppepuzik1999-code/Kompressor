@@ -35,11 +35,14 @@ jobs:
             os: windows-latest
             artifact: VisualKompressor-Windows-VST3
             cmake_args: -A x64
-          - name: macOS
-            os: macos-latest
-            artifact: VisualKompressor-macOS-VST3
-            # Universal: laeuft auf Apple-Silicon- und Intel-Macs
-            cmake_args: -DCMAKE_BUILD_TYPE=Release "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64"
+          # macOS ist PAUSIERT (Dez. 2026): GitHub hatte keinen freien Mac-Rechner,
+          # der Job brach immer ab. Zum Wieder-Einschalten bei den 5 Zeilen
+          # unten jeweils "# " am Zeilenanfang entfernen.
+          # - name: macOS
+          #   os: macos-latest
+          #   artifact: VisualKompressor-macOS-VST3
+          #   # Universal: laeuft auf Apple-Silicon- und Intel-Macs
+          #   cmake_args: -DCMAKE_BUILD_TYPE=Release "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64"
 
     steps:
       - name: Code holen

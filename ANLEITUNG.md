@@ -261,7 +261,7 @@ Auf macOS und Linux brauchst du **keinen** Administrator, weil das im eigenen Be
 
 ### Ohne selbst zu bauen: fertige Plugins von GitHub laden
 
-GitHub baut das Plugin bei jeder Änderung automatisch für **Windows und macOS** und testet es
+GitHub baut das Plugin bei jeder Änderung automatisch für **Windows** (macOS ist zurzeit pausiert) und testet es
 mit [pluginval](https://github.com/Tracktion/pluginval) (lädt das Plugin wie eine DAW, schickt
 Audio durch, dreht an allen Reglern). Das Ergebnis kannst du einfach herunterladen:
 
