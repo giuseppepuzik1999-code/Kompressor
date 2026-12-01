@@ -1,0 +1,122 @@
+# ---------------------------------------------------------------------------
+# CI: baut den Visual Kompressor bei jeder Aenderung automatisch fuer
+# Windows und macOS, testet ihn mit pluginval und stellt die fertigen
+# Plugins als "Artifacts" zum Download bereit (Reiter "Actions" auf GitHub).
+# ---------------------------------------------------------------------------
+name: Build und Test
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "**.png", "**.bat"]
+  pull_request:
+    paths-ignore: ["**.md", "**.png", "**.bat"]
+  workflow_dispatch:   # Knopf "Run workflow" fuer einen Lauf von Hand
+
+# Neuer Push auf denselben Branch bricht den alten, noch laufenden Build ab
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PLUGIN_DIR: VisualKompressor
+  PLUGIN_NAME: Visual Kompressor
+  PLUGINVAL_VERSION: v1.0.4
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows
+            os: windows-latest
+            artifact: VisualKompressor-Windows-VST3
+            cmake_args: -A x64
+          - name: macOS
+            os: macos-latest
+            artifact: VisualKompressor-macOS-VST3
+            # Universal: laeuft auf Apple-Silicon- und Intel-Macs
+            cmake_args: -DCMAKE_BUILD_TYPE=Release "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64"
+
+    steps:
+      - name: Code holen
+        uses: actions/checkout@v4
+
+      - name: CMake konfigurieren
+        working-directory: ${{ env.PLUGIN_DIR }}
+        shell: bash
+        run: cmake -B build ${{ matrix.cmake_args }}
+
+      - name: Bauen (Release)
+        working-directory: ${{ env.PLUGIN_DIR }}
+        shell: bash
+        run: cmake --build build --config Release --parallel 4
+
+      - name: Fertiges Plugin suchen
+        id: find
+        shell: bash
+        run: |
+          VST3="$PLUGIN_DIR/build/VisualKompressor_artefacts/Release/VST3/$PLUGIN_NAME.vst3"
+          ls -la "$VST3"
+          echo "vst3=$VST3" >> "$GITHUB_OUTPUT"
+
+      # ---------------- Test: pluginval ----------------
+      # pluginval ist ein freies Testprogramm von Tracktion. Es laedt das Plugin
+      # wie eine DAW, schickt Audio durch, dreht an allen Reglern, speichert und
+      # laedt den Zustand, oeffnet das Fenster usw. Stuerzt etwas ab oder
+      # verhaelt sich falsch, wird der Build rot.
+      - name: pluginval herunterladen (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          curl -fsSL -o pluginval.zip "https://github.com/Tracktion/pluginval/releases/download/$PLUGINVAL_VERSION/pluginval_Windows.zip"
+          7z x -y pluginval.zip > /dev/null
+          echo "PLUGINVAL=./pluginval.exe" >> "$GITHUB_ENV"
+
+      - name: pluginval herunterladen (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          curl -fsSL -o pluginval.zip "https://github.com/Tracktion/pluginval/releases/download/$PLUGINVAL_VERSION/pluginval_macOS.zip"
+          ditto -x -k pluginval.zip .
+          echo "PLUGINVAL=./pluginval.app/Contents/MacOS/pluginval" >> "$GITHUB_ENV"
+
+      - name: Test mit pluginval
+        shell: bash
+        run: |
+          "$PLUGINVAL" --strictness-level 5 --validate-in-process --output-dir pluginval-log \
+            --validate "${{ steps.find.outputs.vst3 }}"
+
+      - name: pluginval-Protokoll hochladen (nur wenn der Test scheitert)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pluginval-log-${{ matrix.name }}
+          path: pluginval-log
+          if-no-files-found: ignore
+
+      # ---------------- Artifacts ----------------
+      - name: Plugin verpacken (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          # ditto behaelt Rechte und Signatur des Bundles bei
+          mkdir -p upload
+          ditto -c -k --keepParent "${{ steps.find.outputs.vst3 }}" "upload/$PLUGIN_NAME.vst3.zip"
+
+      - name: Plugin verpacken (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          mkdir -p upload
+          cp -r "${{ steps.find.outputs.vst3 }}" upload/
+
+      - name: Als Artifact hochladen
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: upload
+          retention-days: 30
