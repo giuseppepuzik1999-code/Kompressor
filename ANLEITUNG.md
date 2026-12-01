@@ -259,7 +259,33 @@ dem Bauen automatisch in den VST3-Standardordner des jeweiligen Systems kopiert:
 
 Auf macOS und Linux brauchst du **keinen** Administrator, weil das im eigenen Benutzerordner liegt.
 
-### macOS
+### Ohne selbst zu bauen: fertige Plugins von GitHub laden
+
+GitHub baut das Plugin bei jeder Änderung automatisch für **Windows und macOS** und testet es
+mit [pluginval](https://github.com/Tracktion/pluginval) (lädt das Plugin wie eine DAW, schickt
+Audio durch, dreht an allen Reglern). Das Ergebnis kannst du einfach herunterladen:
+
+1. Im Repo oben auf den Reiter **Actions** klicken.
+2. Links **Build und Test** wählen und den obersten Lauf anklicken
+   (grüner Haken ✅ = gebaut und Test bestanden, rotes ✖ = Fehler).
+3. Ganz unten bei **Artifacts** auf `VisualKompressor-Windows-VST3` oder
+   `VisualKompressor-macOS-VST3` klicken. Es lädt eine `.zip` herunter.
+   (Du musst bei GitHub angemeldet sein. Artifacts werden nach 30 Tagen gelöscht.)
+4. **Windows:** Zip entpacken, den Ordner `Visual Kompressor.vst3` nach
+   `C:\Program Files\Common Files\VST3` kopieren (Windows fragt nach Admin-Rechten).
+5. **macOS:** Zip entpacken, darin ist noch eine `Visual Kompressor.vst3.zip`, die per
+   Doppelklick auch entpacken. `Visual Kompressor.vst3` nach `~/Library/Audio/Plug-Ins/VST3`
+   ziehen. Weil das Plugin nicht bei Apple registriert ist, blockiert macOS es zuerst.
+   Einmal im Terminal ausführen, dann geht es:
+   ```bash
+   xattr -cr ~/Library/Audio/Plug-Ins/VST3/"Visual Kompressor.vst3"
+   ```
+6. In der DAW Plugins neu scannen lassen.
+
+Ein Lauf dauert ca. 10–20 Minuten. Starten kannst du ihn auch von Hand: **Actions →
+Build und Test → Run workflow**.
+
+### macOS (selbst bauen)
 
 1. **Terminal** öffnen (Programme → Dienstprogramme → Terminal).
 2. Werkzeuge installieren:
