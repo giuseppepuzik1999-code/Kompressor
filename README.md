@@ -5,7 +5,7 @@ gebaut mit [JUCE](https://juce.com) 8.0.9 und CMake.
 
 | Ordner | Plugin | Beschreibung |
 |---|---|---|
-| [`VisualKompressor/`](VisualKompressor/) | **Visual Kompressor** | Kompressor mit Live-Wellenform, Gain-Reduction-Anzeige und Kompressorkurve |
+| [`VisualKompressor/`](VisualKompressor/) | **Visual Kompressor** | Kompressor mit 6 Typen (Clean, VCA, FET, Opto, Röhre, Vintage), Live-Wellenform, Gain-Reduction-Anzeige und Kompressorkurve |
 
 ![Visual Kompressor](VisualKompressor/screenshot.png)
 

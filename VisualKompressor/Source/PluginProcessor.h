@@ -49,6 +49,38 @@ private:
 };
 
 //==============================================================================
+// Die Kompressor-Arten (Typ-Auswahl oben im Fenster). Die Reihenfolge darf
+// sich NIE aendern, sonst laden alte FL-Studio-Projekte den falschen Typ.
+// Neue Typen immer nur hinten anhaengen.
+//==============================================================================
+enum class KompressorType : int
+{
+    clean = 0,   // sauber/digital (so klang das Plugin bisher)
+    vca,         // VCA: RMS-Messung, praezise, "Bus-Kleber"
+    fet,         // FET: Rueckkopplung, sehr schnell, aggressiv, ungerade Obertoene
+    opto,        // Opto: weich, programmabhaengiges Release in zwei Stufen
+    tube,        // Roehre / Vari-Mu: Ratio waechst mit dem Pegel, warme gerade Obertoene
+    vintage      // Vintage: Rueckkopplung, zweistufiges Release, Band-/Trafo-Waerme, sanfte Hoehen
+};
+
+// So "klingt" ein Typ: Messung, Zeitverhalten, Knie und Faerbung.
+struct KompressorCharacter
+{
+    bool  feedback      = false;  // Pegel hinter dem Kompressor messen (wie FET/Vintage-Geraete)
+    bool  rmsDetector   = false;  // Durchschnittspegel (RMS) statt Spitzenpegel messen
+    bool  twoStageRelease = false;// erst schnell, dann langsam loslassen (Opto-Zelle)
+    float attackScale   = 1.0f;   // Attack-Regler wird damit multipliziert
+    float attackMinMs   = 0.0f;   // schneller als das geht dieser Typ nicht
+    float releaseScale  = 1.0f;   // Release-Regler wird damit multipliziert
+    float kneeAddDb     = 0.0f;   // zusaetzliches Knie (dB)
+    float kneeScale     = 1.0f;   // Knie-Regler wird damit multipliziert
+    float drive         = 1.0f;   // wie stark die Saettigung angefahren wird
+    float bias          = 0.0f;   // > 0 = unsymmetrisch = gerade Obertoene (Roehre)
+    float saturation    = 0.0f;   // 0 = keine Faerbung, 1 = volle Saettigung
+    float lowpassHz     = 0.0f;   // > 0 = Hoehen sanft abrunden (Band/Trafo)
+};
+
+//==============================================================================
 // Der "Audio-Teil" des Plugins: hier passiert die eigentliche Kompression.
 //==============================================================================
 class VisualKompressorProcessor : public juce::AudioProcessor
@@ -96,6 +128,14 @@ public:
     static float computeGainReductionDb (float inputDb, float thresholdDb,
                                          float ratio, float kneeDb) noexcept;
 
+    // Die Namen in der Typ-Auswahl und die Eigenschaften jedes Typs
+    static juce::StringArray getTypeNames();
+    static constexpr int numTypes = 6;
+    static KompressorCharacter getCharacter (int typeIndex) noexcept;
+
+    // Wie breit das Knie bei diesem Typ wirklich ist (Audio UND Kurve nutzen das)
+    static float effectiveKneeDb (int typeIndex, float kneeDb) noexcept;
+
     // --- Daten fuer die Anzeigen (Audio-Thread schreibt, GUI liest) -----------
     // Alles laeuft ueber diese eine lock-freie Warteschlange: Wellenform,
     // GR-Verlauf, GR-Balken und der Punkt auf der Kurve.
@@ -108,6 +148,16 @@ public:
 private:
     double sampleRate = 44100.0;
     float  envelopeDb = 0.0f;   // geglaettete Gain Reduction (Attack/Release)
+    float  slowEnvelopeDb = 0.0f; // langsamer Teil fuer zweistufiges Release (Opto/Vintage)
+    float  rmsState   = 0.0f;   // gleitender Mittelwert von x^2 fuer den RMS-Detektor
+    float  feedbackLevelDb = -120.0f; // Ausgangspegel vom letzten Sample (Rueckkopplung)
+    int    lastType   = 0;
+
+    // Pro Kanal: DC-Filter nach der Saettigung und Tiefpass fuer Vintage
+    std::array<float, 2> dcX1 {}, dcY1 {}, lowpassState {};
+    float dcCoeff = 0.9995f, rmsCoeff = 0.999f, slowAttackCoeff = 0.9999f;
+
+    void resetCharacterState() noexcept;
 
     // Sammelt Samples, bis ein ScopeFrame voll ist
     int        samplesPerFrame   = 294;
@@ -122,6 +172,7 @@ private:
     std::atomic<float>* releaseParam   = nullptr;
     std::atomic<float>* makeupParam    = nullptr;
     std::atomic<float>* mixParam       = nullptr;
+    std::atomic<float>* typeParam      = nullptr;
 
     // Weiche Uebergaenge, damit Reglerbewegungen nicht knacksen
     juce::SmoothedValue<float> makeupGainSmoothed, mixSmoothed;

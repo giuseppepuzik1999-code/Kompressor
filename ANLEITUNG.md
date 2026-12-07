@@ -173,6 +173,8 @@ Steht stattdessen irgendwo `error`, schau in [Abschnitt 8](#8-wenn-etwas-schiefg
    - Threshold runterdrehen: Die rote Gain-Reduction-Linie sollte ausschlagen und
      die orange Wellenform kleiner werden als die grau-blaue.
    - Ratio, Attack und Release drehen und hören/sehen, was passiert.
+   - Oben bei **Typ** zwischen Clean, VCA, FET, Opto, Röhre und Vintage umschalten
+     und vergleichen (was die Typen machen, steht in `VisualKompressor/README.md`).
    - Projekt speichern, FL Studio schließen, wieder öffnen: Die Reglerstellungen sollten noch da sein.
 
 Wenn dir etwas auffällt (klingt komisch, Anzeige ruckelt, Absturz …), schreib es Claude im Projekt.

@@ -41,6 +41,12 @@ private:
 
     LabeledKnob threshold, ratio, knee, attack, release, makeup, mix;
 
+    // Typ-Auswahl (Clean, VCA, FET, Opto, Roehre, Vintage) + kurze Erklaerung
+    juce::ComboBox typeBox;
+    juce::Label    typeLabel, typeInfo;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> typeAttachment;
+    void updateTypeInfo();
+
     // Geglaettete Werte nur fuer die Anzeige
     float displayInputDb = -120.0f;
     float displayGrDb    = 0.0f;

@@ -47,6 +47,26 @@ VisualKompressorEditor::VisualKompressorEditor (VisualKompressorProcessor& p)
     for (auto* knob : { &threshold, &ratio, &knee, &attack, &release, &makeup, &mix })
         addAndMakeVisible (knob);
 
+    // --- Typ-Auswahl ---------------------------------------------------------
+    typeLabel.setText ("Typ", juce::dontSendNotification);
+    typeLabel.setColour (juce::Label::textColourId, Colours::dimText);
+    typeLabel.setJustificationType (juce::Justification::centredRight);
+    addAndMakeVisible (typeLabel);
+
+    typeBox.addItemList (VisualKompressorProcessor::getTypeNames(), 1);   // IDs 1..6
+    typeBox.setColour (juce::ComboBox::backgroundColourId, Colours::panel);
+    typeBox.setColour (juce::ComboBox::textColourId,       Colours::text);
+    typeBox.setColour (juce::ComboBox::outlineColourId,    Colours::accent.withAlpha (0.6f));
+    typeBox.setColour (juce::ComboBox::arrowColourId,      Colours::accent);
+    addAndMakeVisible (typeBox);
+    typeAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (p.apvts, "type", typeBox);
+    typeBox.onChange = [this] { updateTypeInfo(); };
+
+    typeInfo.setColour (juce::Label::textColourId, Colours::dimText);
+    typeInfo.setFont (juce::FontOptions (12.5f));
+    addAndMakeVisible (typeInfo);
+    updateTypeInfo();
+
     setSize (980, 520);
     startTimerHz (60);   // Anzeigen 60x pro Sekunde aktualisieren
 }
@@ -65,8 +85,33 @@ void VisualKompressorEditor::paint (juce::Graphics& g)
     g.drawText ("Bebe Audio", titleArea, juce::Justification::centredRight);
 }
 
+void VisualKompressorEditor::updateTypeInfo()
+{
+    // Texte als UTF-8 (\xc3\xa4 = ä usw.), damit Umlaute auf jedem System stimmen
+    static const char* const infos[] = {
+        "Sauber und neutral, macht genau, was die Regler sagen",
+        "Misst die Lautheit (RMS): gleichm\xc3\xa4\xc3\x9fig, pr\xc3\xa4zise, gut als Bus-Kleber",
+        "Sehr schnell, hartes Knie, aggressiv mit Biss (1176-Stil)",
+        "Weich, Attack mind. 10 ms, Release passt sich an (LA-2A-Stil)",
+        "Ratio w\xc3\xa4" "chst mit dem Pegel, warme R\xc3\xb6hren-Obert\xc3\xb6ne",
+        "R\xc3\xbc" "ckkopplung, Opto-Release, Band-W\xc3\xa4rme, weiche H\xc3\xb6hen"
+    };
+    const int index = juce::jlimit (0, VisualKompressorProcessor::numTypes - 1, typeBox.getSelectedItemIndex());
+    typeInfo.setText (juce::String::fromUTF8 (infos[index]), juce::dontSendNotification);
+}
+
 void VisualKompressorEditor::resized()
 {
+    // Kopfzeile: Typ-Auswahl in der Mitte
+    auto header = getLocalBounds().removeFromTop (44).reduced (16, 8);
+    header.removeFromLeft (230);                    // Platz fuer den Titel
+    header.removeFromRight (90);                    // "Bebe Audio"
+    typeLabel.setBounds (header.removeFromLeft (36));
+    header.removeFromLeft (6);
+    typeBox.setBounds (header.removeFromLeft (170));
+    header.removeFromLeft (10);
+    typeInfo.setBounds (header);
+
     auto area = getLocalBounds().reduced (12);
     area.removeFromTop (36);   // Platz fuer den Titel
 
@@ -108,7 +153,9 @@ void VisualKompressorEditor::timerCallback()
     auto param = [this] (const char* id) { return processor.apvts.getRawParameterValue (id)->load(); };
     const float thresholdDb = param ("threshold");
 
-    curve.setParameters (thresholdDb, param ("ratio"), param ("knee"), param ("makeup"));
+    const int type = (int) param ("type");
+    curve.setParameters (thresholdDb, param ("ratio"),
+                         VisualKompressorProcessor::effectiveKneeDb (type, param ("knee")), param ("makeup"));
     curve.setLevel (displayInputDb, displayGrDb);
     scope.setThresholdDb (thresholdDb);
     grMeter.setValueDb (displayGrDb);

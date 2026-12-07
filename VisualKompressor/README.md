@@ -39,6 +39,27 @@ Ein Kompressor mit viel visuellem Feedback: Man sieht live, was der Kompressor m
 > Bei Mix unter 100 % wird das trockene Signal dazugemischt, der Ausgang (orange) ist dann
 > entsprechend weniger stark komprimiert.
 
+## Kompressor-Typen (Auswahl „Typ“ oben im Fenster)
+
+Echte Hardware-Kompressoren klingen je nach Bauart sehr unterschiedlich. Der Visual Kompressor
+ahmt das typische *Verhalten* der bekanntesten Bauarten nach (keine exakten Kopien).
+Die Regler gelten bei allen Typen, jeder Typ verbiegt sie aber ein bisschen auf seine Art.
+
+| Typ | Vorbild | Wie er arbeitet | Gut für |
+|---|---|---|---|
+| **Clean** | digitaler Kompressor | Genau nach Reglern, keine Färbung. So klang das Plugin bisher (Standard). | alles, wenn nur die Dynamik geändert werden soll |
+| **VCA** | dbx 160, SSL-Bus-Kompressor | Misst die *Lautheit* (RMS, ca. 10 ms) statt jeder Spitze. Gleichmäßig und präzise, keine Färbung. | Drums, Mix-Bus („Kleber“) |
+| **FET** | UREI 1176 | Misst *hinter* sich selbst (Rückkopplung), Attack 5× schneller, fast hartes Knie, leichte ungerade Obertöne = „Biss“. | Gesang, Snare, Bass, aggressiv nach vorne |
+| **Opto** | Teletronix LA-2A | Sehr weiches Knie (+10 dB), Attack mindestens 10 ms. Release in zwei Stufen: kurze Spitzen lässt er schnell los, nach langer Kompression hält er die Hälfte länger fest. Ganz leichte Wärme. | Gesang, Bass, sanftes Glätten |
+| **Röhre (Vari-Mu)** | Fairchild 670, Manley Vari-Mu | Riesiges Knie (+18 dB): je lauter, desto stärker komprimiert er (Ratio wächst mit dem Pegel). Etwas langsamer. Deutliche gerade Obertöne = „warm“. | Mix-Bus, Mastering, Gesang mit Wärme |
+| **Vintage** | alte Röhren-/Band-Geräte | Rückkopplung + Opto-Release, Band-/Trafo-Sättigung und etwas weichere Höhen (ab ca. 12 kHz). | Loops, Drums, Lo-Fi, „alter“ Sound |
+
+Tipps:
+- Die **Kurve** in der Mitte zeigt das echte Knie des Typs (bei Röhre also eine sehr runde Kurve).
+- Die Färbung (Obertöne) hängt vom Pegel ab: je lauter das Signal in den Kompressor geht,
+  desto mehr „Farbe“. Mit **Mix** kannst du sie auch parallel dazumischen.
+- Alte FL-Studio-Projekte laden automatisch mit **Clean** und klingen genau wie vorher.
+
 ## Regler
 
 | Regler    | Bereich          | Was er macht |
@@ -50,6 +71,7 @@ Ein Kompressor mit viel visuellem Feedback: Man sieht live, was der Kompressor m
 | Release   | 5 … 2000 ms      | Wie schnell er wieder loslässt |
 | Makeup    | -12 … +24 dB     | Lautstärke nach dem Komprimieren wieder anheben |
 | Mix       | 0 … 100 %        | Dry/Wet für Parallelkompression (100 % = nur komprimiert) |
+| Typ       | Clean … Vintage  | Bauart des Kompressors, siehe oben |
 
 Alle Regler lassen sich in FL Studio automatisieren und werden mit dem Projekt gespeichert.
 
