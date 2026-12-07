@@ -18,6 +18,10 @@ struct KompressorLookAndFeel : public juce::LookAndFeel_V4
                        int buttonX, int buttonY, int buttonW, int buttonH, juce::ComboBox&) override;
 
     void drawPopupMenuBackground (juce::Graphics&, int width, int height) override;
+
+    // Eckige Knoepfe (z. B. SYNC)
+    void drawButtonBackground (juce::Graphics&, juce::Button&, const juce::Colour& backgroundColour,
+                               bool isMouseOverButton, bool isButtonDown) override;
 };
 
 //==============================================================================
@@ -83,7 +87,12 @@ private:
     GainReductionMeter grMeter;
     EnvelopeShapeEditor shapeEditor;
 
-    LabeledKnob threshold, ratio, knee, attack, release, makeup, mix, protect;
+    LabeledKnob threshold, ratio, knee, attack, release, makeup, mix, protect, protectNote;
+
+    // SYNC-Schalter fuer Protect: an = Notenwert (1/4 usw.) im Songtempo statt ms
+    juce::TextButton protectSyncButton { "SYNC" };
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> protectSyncAttachment;
+    void updateProtectSyncView();
 
     // Typ-Auswahl (Clean, VCA, FET, Opto, Roehre, Vintage) + kurze Erklaerung
     TypeSelector   typeSelector;

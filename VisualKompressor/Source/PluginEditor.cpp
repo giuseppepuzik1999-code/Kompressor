@@ -76,6 +76,20 @@ void KompressorLookAndFeel::drawPopupMenuBackground (juce::Graphics& g, int widt
     g.drawRect (0, 0, width, height, 1);
 }
 
+void KompressorLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& button, const juce::Colour&,
+                                                  bool isMouseOver, bool isDown)
+{
+    const auto area = button.getLocalBounds().toFloat().reduced (0.5f);
+    const bool on = button.getToggleState();
+    auto fill = on ? button.findColour (juce::TextButton::buttonOnColourId) : Colours::panel;
+    if (isMouseOver) fill = fill.brighter (0.15f);
+    if (isDown)      fill = fill.darker (0.2f);
+    g.setColour (fill);
+    g.fillRect (area);
+    g.setColour (on ? fill.brighter (0.3f) : Colours::grid.brighter (0.6f));
+    g.drawRect (area, 1.0f);
+}
+
 //==============================================================================
 LabeledKnob::LabeledKnob (juce::AudioProcessorValueTreeState& apvts,
                           const juce::String& paramId, const juce::String& labelText)
@@ -199,6 +213,7 @@ VisualKompressorEditor::VisualKompressorEditor (VisualKompressorProcessor& p)
       makeup    (p.apvts, "makeup",    "Makeup"),
       mix       (p.apvts, "mix",       "Mix"),
       protect   (p.apvts, "protect",   "Protect"),
+      protectNote (p.apvts, "protectNote", "Protect"),
       typeSelector (p.apvts)
 {
     setLookAndFeel (&lookAndFeel);   // gilt fuer alle Kinder (Regler, Auswahl)
@@ -223,6 +238,19 @@ VisualKompressorEditor::VisualKompressorEditor (VisualKompressorProcessor& p)
     attack.setAccentColour  (Colours::attack);
     release.setAccentColour (Colours::release);
     protect.setAccentColour (Colours::protect);
+    protectNote.setAccentColour (Colours::protect);
+    addChildComponent (protectNote);
+
+    // SYNC-Schalter
+    protectSyncButton.setClickingTogglesState (true);
+    protectSyncButton.setColour (juce::TextButton::buttonOnColourId, Colours::protect);
+    protectSyncButton.setColour (juce::TextButton::textColourOffId,  Colours::dimText);
+    protectSyncButton.setColour (juce::TextButton::textColourOnId,   juce::Colours::white);
+    protectSyncButton.setTooltip ("Protect im Songtempo (Notenwert statt ms)");
+    addAndMakeVisible (protectSyncButton);
+    protectSyncAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (p.apvts, "protectSync", protectSyncButton);
+    protectSyncButton.onStateChange = [this] { updateProtectSyncView(); };
+    updateProtectSyncView();
 
     typeInfo.setColour (juce::Label::textColourId, Colours::dimText);
     typeInfo.setFont (juce::FontOptions (12.5f));
@@ -268,6 +296,13 @@ void VisualKompressorEditor::paint (juce::Graphics& g)
     drawGroup (groupLevel,  "PEGEL");
     drawGroup (groupTime,   "ZEIT");
     drawGroup (groupOutput, "AUSGANG");
+}
+
+void VisualKompressorEditor::updateProtectSyncView()
+{
+    const bool sync = protectSyncButton.getToggleState();
+    protect.setVisible (! sync);
+    protectNote.setVisible (sync);
 }
 
 void VisualKompressorEditor::updateTypeInfo()
@@ -325,6 +360,9 @@ void VisualKompressorEditor::resized()
     };
     layoutGroup (groupLevel,  { &threshold, &ratio, &knee });
     layoutGroup (groupTime,   { &attack, &release, &protect });
+    protectNote.setBounds (protect.getBounds());
+    // SYNC-Schalter rechts in der Ueberschrift der ZEIT-Gruppe
+    protectSyncButton.setBounds (groupTime.getRight() - 50, groupTime.getY() - 1, 42, 15);
     layoutGroup (groupOutput, { &makeup, &mix });
 }
 

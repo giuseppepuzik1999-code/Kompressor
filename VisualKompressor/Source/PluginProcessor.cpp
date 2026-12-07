@@ -20,6 +20,8 @@ VisualKompressorProcessor::VisualKompressorProcessor()
     attackShapeParam  = apvts.getRawParameterValue ("attackShape");
     releaseShapeParam = apvts.getRawParameterValue ("releaseShape");
     protectParam      = apvts.getRawParameterValue ("protect");
+    protectSyncParam  = apvts.getRawParameterValue ("protectSync");
+    protectNoteParam  = apvts.getRawParameterValue ("protectNote");
 }
 
 //==============================================================================
@@ -184,6 +186,12 @@ VisualKompressorProcessor::createParameterLayout()
         AudioParameterFloatAttributes().withStringFromValueFunction (
             [ms] (float v, int i) { return v < 0.05f ? String ("Aus") : ms (v, i); })));
 
+    // Protect im Tempo-Sync (Standard aus): dann gilt der Notenwert statt der ms-Zeit
+    params.push_back (std::make_unique<AudioParameterBool> (
+        ParameterID { "protectSync", 1 }, "Protect Sync", false));
+    params.push_back (std::make_unique<AudioParameterChoice> (
+        ParameterID { "protectNote", 1 }, "Protect Note", getProtectNoteNames(), defaultProtectNote));
+
     return { params.begin(), params.end() };
 }
 
@@ -246,9 +254,9 @@ float VisualKompressorProcessor::computeGainReductionDb (float inputDb, float th
 void VisualKompressorProcessor::resetCharacterState() noexcept
 {
     slowEnvelopeDb  = 0.0f;
-    peakArmed          = false;
-    peakExtremeDb      = 0.0f;
-    lockoutSamplesLeft = 0;
+    protectSamplesLeft = 0;
+    samplesSinceHit    = 0;
+    hitCapDb           = 0.0f;
     rmsState        = 0.0f;
     feedbackLevelDb = -120.0f;
     dcX1.fill (0.0f);
@@ -305,8 +313,22 @@ void VisualKompressorProcessor::processBlock (juce::AudioBuffer<float>& buffer, 
     const float releaseCoeff     = std::exp (-1.0f / (0.001f * releaseMs     * fs));
     const float slowReleaseCoeff = std::exp (-1.0f / (0.001f * slowReleaseMs * fs));
 
-    // Protect-Sperrzeit in Samples
-    protectSamples = (int) (protectParam->load() * 0.001f * fs);
+    // Protect-Zeit in Samples; dazu: wie lange der erste Schlag noch angepackt werden darf
+    // Tempo vom Host holen (FL Studio liefert es ueber den PlayHead)
+    if (auto* playHead = getPlayHead())
+        if (auto pos = playHead->getPosition())
+            if (auto bpm = pos->getBpm())
+                if (*bpm > 1.0)
+                    hostBpm = *bpm;
+
+    float protectMs = protectParam->load();
+    if (protectSyncParam->load() > 0.5f)
+        protectMs = (float) (protectNoteQuarters ((int) protectNoteParam->load()) * 60000.0 / hostBpm);
+
+    protectSamples    = (int) (protectMs * 0.001f * fs);
+    hitCaptureSamples = (int) (0.015f * fs);
+    hitSettleSamples  = (int) (0.010f * fs);
+    hitRiseSamples    = hitCaptureSamples + (int) (attackMs * 0.001f * fs);   // erster Schlag: max. 15 ms + Attack-Zeit
 
     // Kurvenform fuer Attack und Release
     const float attackN       = shapeExponent (attackShapeParam->load());
@@ -363,52 +385,57 @@ void VisualKompressorProcessor::processBlock (juce::AudioBuffer<float>& buffer, 
 
         // 3) Glaetten: schnell rein (Attack), langsam raus (Release)
         //    Die Kurvenform bestimmt, wie die Geschwindigkeit vom Restweg abhaengt.
-        float distance = targetReductionDb - envelopeDb;
-
-        // Protect: Nach einem Peak darf waehrend der Sperrzeit kein neuer Attack
-        // beginnen. Die Absenkung steigt nicht weiter (neue Peaks rutschen durch),
-        // loslassen (Release) darf sie aber normal.
-        bool lockedNow = false;
-        if (lockoutSamplesLeft > 0)
+        // Protect: Ab dem Schlag (gelbe Linie) laeuft die Protect-Zeit. In dieser Zeit
+        //  - darf der Kompressor den ERSTEN Schlag noch fertig anpacken, bis dieser
+        //    abklingt, und nur bis zu dem Pegel, den er in den ersten 15 ms hatte,
+        //  - danach kann kein neuer Attack beginnen: weitere Schlaege rutschen durch.
+        //  Loslassen (Release) ist immer erlaubt.
+        bool lockedNow = false, hitNow = false;
+        if (protectSamples > 0)
         {
-            --lockoutSamplesLeft;
-            lockedNow = true;
-            if (distance > 0.0f)
-                distance = 0.0f;
+            if (protectSamplesLeft <= 0 && targetReductionDb > envelopeDb + hitThresholdDb)
+            {
+                // neuer Schlag erkannt
+                hitNow             = true;
+                protectSamplesLeft = protectSamples;
+                samplesSinceHit    = 0;
+                samplesBelow       = 0;
+                firstHitDone       = false;
+                hitCapDb           = targetReductionDb;
+            }
+
+            if (protectSamplesLeft > 0)
+            {
+                --protectSamplesLeft;
+                ++samplesSinceHit;
+                lockedNow = true;
+
+                if (samplesSinceHit <= hitCaptureSamples)
+                    hitCapDb = std::max (hitCapDb, targetReductionDb);   // Pegel des ersten Schlags merken
+
+                // Ist der erste Schlag vorbei? Dann will der Kompressor laenger als 10 ms
+                // am Stueck weniger Absenkung (der Schlag ist abgeklungen).
+                samplesBelow = targetReductionDb < envelopeDb ? samplesBelow + 1 : 0;
+                if (samplesSinceHit > hitCaptureSamples && samplesBelow > hitSettleSamples)
+                    firstHitDone = true;
+
+                targetReductionDb = std::min (targetReductionDb, hitCapDb);
+                if (firstHitDone || samplesSinceHit > hitRiseSamples)
+                    targetReductionDb = std::min (targetReductionDb, envelopeDb);   // kein neuer Attack mehr
+            }
+        }
+        else
+        {
+            protectSamplesLeft = 0;
         }
 
+        const float distance = targetReductionDb - envelopeDb;
         const bool  attacking = distance > 0.0f;
         const float fraction = shapedFraction (distance,
                                                1.0f - (attacking ? attackCoeff : releaseCoeff),
                                                attacking ? attackN : releaseN,
                                                attacking ? attackScaleN : releaseScaleN);
         envelopeDb += juce::jmin (fraction, coeffLimit) * distance;
-
-        // Peak-Erkennung ("Trigger"): Die Absenkung ist gestiegen und faellt jetzt
-        // wieder um mehr als 0,5 dB -> der hoechste Punkt ist vorbei. Das ist die
-        // weisse Linie in der Anzeige. Danach startet die Protect-Sperrzeit.
-        bool triggeredNow = false;
-        constexpr float triggerHysteresisDb = 0.5f;
-        if (peakArmed)
-        {
-            peakExtremeDb = std::max (peakExtremeDb, envelopeDb);
-            if (envelopeDb < peakExtremeDb - triggerHysteresisDb)
-            {
-                triggeredNow       = true;
-                peakArmed          = false;
-                peakExtremeDb      = envelopeDb;
-                lockoutSamplesLeft = protectSamples;
-            }
-        }
-        else
-        {
-            peakExtremeDb = std::min (peakExtremeDb, envelopeDb);
-            if (envelopeDb > peakExtremeDb + triggerHysteresisDb)
-            {
-                peakArmed     = true;      // neuer Attack hat begonnen
-                peakExtremeDb = envelopeDb;
-            }
-        }
 
         float reductionDb = envelopeDb;
         if (character.twoStageRelease)
@@ -461,7 +488,7 @@ void VisualKompressorProcessor::processBlock (juce::AudioBuffer<float>& buffer, 
         pendingFrame.inputPeak       = std::max (pendingFrame.inputPeak, peak);
         pendingFrame.outputPeak      = std::max (pendingFrame.outputPeak, outPeak);
         pendingFrame.gainReductionDb = std::max (pendingFrame.gainReductionDb, reductionDb);
-        pendingFrame.peakTrigger     = pendingFrame.peakTrigger || triggeredNow;
+        pendingFrame.hitTrigger      = pendingFrame.hitTrigger || hitNow;
         pendingFrame.protectActive   = pendingFrame.protectActive || lockedNow;
 
         if (++samplesInFrame >= samplesPerFrame)

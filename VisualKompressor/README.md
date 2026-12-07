@@ -24,7 +24,7 @@ Ein Kompressor mit viel visuellem Feedback: Man sieht live, was der Kompressor m
   - **Blau = Attack** (der Kompressor packt zu).
   - **Schwarze Linie** = **Peak**, der höchste Punkt der Gain Reduction bei jedem Schlag.
   - **Grün = Release** (er lässt los). Ein Release bleibt grün, bis der nächste Schlag kommt.
-  - **Magenta Schraffur** = **Protect/Hold**-Zeit (siehe Regler „Protect“).
+  - **Pinke Schraffur** (über allem) = **Protect/Hold**-Zeit ab dem Schlag (siehe Regler „Protect“).
   - Wo die Absenkung gerade gleich bleibt, bleibt die Fläche rot.
 - **Legende anklicken:** Attack, Release, Protect/Hold, Peak und Schlag lassen sich per Klick
   ein- und ausblenden (ausgeblendet = gedimmt + durchgestrichen). Die Auswahl wird mit dem
@@ -85,7 +85,7 @@ Tipps:
 ## Regler
 
 Die Regler sind in drei Gruppen sortiert: **PEGEL** (Threshold, Ratio, Knee),
-**ZEIT** (Attack blau, Release grün, Protect magenta, passend zur GR-Anzeige) und
+**ZEIT** (Attack blau, Release grün, Protect pink, passend zur GR-Anzeige; mit SYNC-Knopf) und
 **AUSGANG** (Makeup, Mix).
 
 | Regler    | Bereich          | Was er macht |
@@ -95,7 +95,7 @@ Die Regler sind in drei Gruppen sortiert: **PEGEL** (Threshold, Ratio, Knee),
 | Knee      | 0 … 24 dB        | 0 = harter Einsatz, größer = weicherer, unauffälligerer Übergang |
 | Attack    | 10 µs … 1 s      | Wie schnell er zupackt (kurz = Transienten weg, lang = mehr Punch). FET ist 5× schneller, Opto mind. 10 ms, Röhre 1,5× langsamer |
 | Release   | 1 ms … 5 s       | Wie schnell er wieder loslässt. Röhre 1,5× langsamer, Opto/Vintage mit zweistufigem Release |
-| Protect   | Aus … 2 s        | Sperrzeit nach jedem Peak: so lange kann kein neuer Attack beginnen, neue Schläge rutschen durch (Release läuft normal weiter). Aus = wie bisher |
+| Protect   | Aus … 2 s oder 1/64 … 2 Takte | Ab jedem erkannten **Schlag** (gelbe Linie) läuft die Protect-Zeit. Den ersten Schlag packt der Kompressor noch fertig an (höchstens 15 ms + Attack-Zeit, nicht stärker als dieser Schlag), danach kann bis zum Ende der Zeit **kein neuer Attack** beginnen: weitere Schläge rutschen durch. Release läuft normal. Mit **SYNC** (Knopf oben in der ZEIT-Gruppe) wählst du einen Notenwert (z. B. 1/4) im Songtempo, ohne Tempo vom Host gelten 120 BPM. Aus = wie bisher |
 | Makeup    | -12 … +24 dB     | Lautstärke nach dem Komprimieren wieder anheben |
 | Mix       | 0 … 100 %        | Dry/Wet für Parallelkompression (100 % = nur komprimiert) |
 | Typ       | Clean … Vintage  | Bauart des Kompressors, siehe oben |

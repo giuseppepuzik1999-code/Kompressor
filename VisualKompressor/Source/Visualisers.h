@@ -19,7 +19,7 @@ namespace Colours
     const juce::Colour threshold  { 0xfff5d76e };   // Threshold-Linie (gelb)
     const juce::Colour attack     { 0xff0a7cff };   // Attack-Phase: Kompressor packt zu (sattes Blau)
     const juce::Colour hit        { 0xffffe600 };   // Schlag erkannt (gelb)
-    const juce::Colour protect    { 0xffff1fd2 };   // Protect/Hold-Sperrzeit (Magenta)
+    const juce::Colour protect    { 0xffff1493 };   // Protect/Hold-Sperrzeit (knallig pink)
     const juce::Colour release    { 0xff12d65a };   // Release-Phase: Kompressor laesst los (sattes Gruen)
     const juce::Colour text       { 0xffe6e6e6 };
     const juce::Colour dimText    { 0xff9aa0aa };

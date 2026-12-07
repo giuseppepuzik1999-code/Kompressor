@@ -219,18 +219,6 @@ void WaveformScope::paint (juce::Graphics& g)
             }
         };
 
-        // Protect/Hold-Zeit: magenta Schraffur hinter der GR-Flaeche
-        if (isLayerVisible (layerProtect))
-        forEachProtectZone ([&] (juce::Rectangle<float> zone)
-        {
-            g.saveState();
-            g.reduceClipRegion (zone.toNearestInt());
-            g.setColour (Colours::protect.withAlpha (0.4f));
-            for (float x = zone.getX() - zone.getHeight(); x < zone.getRight(); x += 7.0f)
-                g.drawLine (x, zone.getBottom(), x + zone.getHeight(), zone.getY(), 1.0f);
-            g.restoreState();
-        });
-
         g.setColour (Colours::reduction.withAlpha (0.35f));
         g.fillPath (grFill);
 
@@ -282,6 +270,18 @@ void WaveformScope::paint (juce::Graphics& g)
             g.setColour (Colours::text.withAlpha (0.25f));
             g.drawLine (x2, yPeak, x2, grLane.getBottom(), 1.0f);
         });
+
+        // Protect/Hold-Zeit: knallig pinke Schraffur UEBER allem anderen
+        if (isLayerVisible (layerProtect))
+            forEachProtectZone ([&] (juce::Rectangle<float> zone)
+            {
+                g.saveState();
+                g.reduceClipRegion (zone.toNearestInt());
+                g.setColour (Colours::protect);
+                for (float x = zone.getX() - zone.getHeight(); x < zone.getRight(); x += 7.0f)
+                    g.drawLine (x, zone.getBottom(), x + zone.getHeight(), zone.getY(), 1.5f);
+                g.restoreState();
+            });
 
         // GR-Skala rechts (0 dB oben, 24 dB unten)
         g.setFont (11.0f);

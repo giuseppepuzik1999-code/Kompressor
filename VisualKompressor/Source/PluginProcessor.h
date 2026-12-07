@@ -15,8 +15,8 @@ struct ScopeFrame
     float gainReductionDb = 0.0f; // groesste Absenkung in diesem Abschnitt (dB, positiv)
     float grChangeDb      = 0.0f; // wie sich die Absenkung in diesem Abschnitt veraendert hat:
                                   // > 0 = Kompressor packt zu (Attack), < 0 = laesst los (Release)
-    bool  peakTrigger     = false;  // in diesem Abschnitt war ein GR-Peak (weisse Linie)
-    bool  protectActive   = false;  // Protect-Sperrzeit lief (kein neuer Attack moeglich)
+    bool  hitTrigger      = false;  // in diesem Abschnitt wurde ein Schlag erkannt (Protect startet)
+    bool  protectActive   = false;  // Protect-Zeit lief
 };
 
 //==============================================================================
@@ -147,6 +147,20 @@ public:
         return 0.5f * (lo + hi);
     }
 
+    // Protect im Tempo-Sync: Notenwerte und ihre Laenge in Viertelnoten
+    static juce::StringArray getProtectNoteNames()
+    {
+        return { "1/64", "1/32", "1/16T", "1/16", "1/16.", "1/8T", "1/8", "1/8.",
+                 "1/4T", "1/4", "1/4.", "1/2T", "1/2", "1/2.", "1 Takt", "2 Takte" };
+    }
+    static double protectNoteQuarters (int index) noexcept
+    {
+        static const double q[] = { 1.0 / 16, 1.0 / 8, 1.0 / 6, 1.0 / 4, 3.0 / 8, 1.0 / 3, 1.0 / 2, 3.0 / 4,
+                                    2.0 / 3, 1.0, 1.5, 4.0 / 3, 2.0, 3.0, 4.0, 8.0 };
+        return q[juce::jlimit (0, 15, index)];
+    }
+    static constexpr int defaultProtectNote = 9;   // 1/4
+
     // Die Namen in der Typ-Auswahl und die Eigenschaften jedes Typs
     static juce::StringArray getTypeNames();
     static constexpr int numTypes = 6;
@@ -203,11 +217,17 @@ private:
     float  feedbackLevelDb = -120.0f; // Ausgangspegel vom letzten Sample (Rueckkopplung)
     int    lastType   = 0;
 
-    // Peak-Erkennung + Protect-Sperre
-    bool   peakArmed          = false;
-    float  peakExtremeDb      = 0.0f;
-    int    lockoutSamplesLeft = 0;
+    // Protect: Schlag-Erkennung und Sperrzeit
+    static constexpr float hitThresholdDb = 1.0f;   // so viel mehr Absenkung gewuenscht = neuer Schlag
     int    protectSamples     = 0;
+    int    protectSamplesLeft = 0;
+    int    samplesSinceHit    = 0;
+    int    hitCaptureSamples  = 0;
+    int    hitRiseSamples     = 0;
+    int    hitSettleSamples   = 0;
+    int    samplesBelow       = 0;
+    bool   firstHitDone       = false;
+    float  hitCapDb           = 0.0f;
 
     // Pro Kanal: DC-Filter nach der Saettigung und Tiefpass fuer Vintage
     std::array<float, 2> dcX1 {}, dcY1 {}, lowpassState {};
@@ -233,6 +253,9 @@ private:
     std::atomic<float>* attackShapeParam  = nullptr;
     std::atomic<float>* releaseShapeParam = nullptr;
     std::atomic<float>* protectParam      = nullptr;
+    std::atomic<float>* protectSyncParam  = nullptr;
+    std::atomic<float>* protectNoteParam  = nullptr;
+    double hostBpm = 120.0;   // Tempo vom Host (FL Studio), 120 wenn unbekannt
 
     // Weiche Uebergaenge, damit Reglerbewegungen nicht knacksen
     juce::SmoothedValue<float> makeupGainSmoothed, mixSmoothed;
