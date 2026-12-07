@@ -1,13 +1,65 @@
 #include "Visualisers.h"
 
 //==============================================================================
+// Beschriftung mit dunklem Kasten dahinter, damit sie ueber Wellenform und
+// farbigen Flaechen immer lesbar bleibt.
+static void drawBoxedText (juce::Graphics& g, const juce::String& text, juce::Point<float> topLeft,
+                           juce::Colour colour, float fontSize = 12.0f)
+{
+    const juce::Font font { juce::FontOptions (fontSize) };
+    const float w = juce::GlyphArrangement::getStringWidth (font, text) + 8.0f;
+    const auto box = juce::Rectangle<float> (topLeft.x, topLeft.y, w, fontSize + 4.0f);
+    g.setColour (Colours::background.withAlpha (0.75f));
+    g.fillRect (box);
+    g.setColour (colour);
+    g.setFont (font);
+    g.drawText (text, box, juce::Justification::centred);
+}
+
+//==============================================================================
 // WaveformScope
 //==============================================================================
-WaveformScope::WaveformScope()
+WaveformScope::WaveformScope (juce::AudioProcessorValueTreeState& state)
     : history ((size_t) VisualKompressorProcessor::scopeColumns),  // Speicher einmalig reservieren
-      phases  ((size_t) VisualKompressorProcessor::scopeColumns)
+      phases  ((size_t) VisualKompressorProcessor::scopeColumns),
+      apvts (state)
 {
     setOpaque (true);
+}
+
+// Namen der Eigenschaften im gespeicherten Zustand (Projekt-Datei)
+static const juce::Identifier layerIds[] = { "showAttack", "showRelease", "showProtect", "showPeak", "showHit" };
+
+bool WaveformScope::isLayerVisible (Layer layer) const
+{
+    return (bool) apvts.state.getProperty (layerIds[layer], true);   // Standard: an
+}
+
+void WaveformScope::toggleLayer (Layer layer)
+{
+    apvts.state.setProperty (layerIds[layer], ! isLayerVisible (layer), nullptr);
+    repaint();
+}
+
+int WaveformScope::legendLayerAt (juce::Point<float> p) const
+{
+    for (int i = 0; i < numLayers; ++i)
+        if (legendHitAreas[(size_t) i].contains (p))
+            return i;
+    return -1;
+}
+
+void WaveformScope::mouseDown (const juce::MouseEvent& e)
+{
+    const int layer = legendLayerAt (e.position);
+    if (layer >= 0)
+        toggleLayer ((Layer) layer);
+}
+
+void WaveformScope::mouseMove (const juce::MouseEvent& e)
+{
+    setMouseCursor (legendLayerAt (e.position) >= 0 ? juce::MouseCursor::PointingHandCursor
+                                                    : juce::MouseCursor::NormalCursor);
 }
 
 void WaveformScope::addFrame (const ScopeFrame& frame)
@@ -131,10 +183,8 @@ void WaveformScope::paint (juce::Graphics& g)
         g.setColour (Colours::threshold.withAlpha (0.8f));
         g.drawDashedLine ({ area.getX(), centreY - h, area.getRight(), centreY - h }, dashes, 2, 1.2f);
         g.drawDashedLine ({ area.getX(), centreY + h, area.getRight(), centreY + h }, dashes, 2, 1.2f);
-        g.setFont (12.0f);
-        g.drawText ("Threshold " + juce::String (thresholdDb, 1) + " dB",
-                    juce::Rectangle<float> (area.getX() + 6.0f, centreY - h - 16.0f, 160.0f, 14.0f),
-                    juce::Justification::centredLeft);
+        drawBoxedText (g, "Threshold " + juce::String (thresholdDb, 1) + " dB",
+                       { area.getX() + 6.0f, centreY - h - 18.0f }, Colours::threshold);
     }
 
     // --- Gain Reduction von oben als rote Flaeche ---------------------------
@@ -152,41 +202,82 @@ void WaveformScope::paint (juce::Graphics& g)
         grFill.lineTo (grLane.getRight(), grLane.getY());
         grFill.closeSubPath();
 
+        // Protect-Sperrzeit: Zonen nach jedem Peak, in denen kein neuer Attack beginnen kann
+        auto forEachProtectZone = [&] (auto&& draw)
+        {
+            int runStart = -1;
+            for (int i = 0; i <= numCols; ++i)
+            {
+                const bool active = i < numCols && history[(size_t) ((writeIndex + i) % numCols)].protectActive;
+                if (active && runStart < 0) runStart = i;
+                if (! active && runStart >= 0)
+                {
+                    draw (juce::Rectangle<float>::leftTopRightBottom (area.getX() + (float) runStart * colW, grLane.getY(),
+                                                                      area.getX() + (float) i * colW,        grLane.getBottom()));
+                    runStart = -1;
+                }
+            }
+        };
+
+        // Protect/Hold-Zeit: magenta Schraffur hinter der GR-Flaeche
+        if (isLayerVisible (layerProtect))
+        forEachProtectZone ([&] (juce::Rectangle<float> zone)
+        {
+            g.saveState();
+            g.reduceClipRegion (zone.toNearestInt());
+            g.setColour (Colours::protect.withAlpha (0.4f));
+            for (float x = zone.getX() - zone.getHeight(); x < zone.getRight(); x += 7.0f)
+                g.drawLine (x, zone.getBottom(), x + zone.getHeight(), zone.getY(), 1.0f);
+            g.restoreState();
+        });
+
         g.setColour (Colours::reduction.withAlpha (0.35f));
         g.fillPath (grFill);
 
-        // Attack-/Release-Abschnitte der GR-Flaeche einfaerben (blau / gruen, als Verlauf)
+        // Attack-/Release-Abschnitte der GR-Flaeche einfaerben (blau / gruen, Vollfarbe)
         g.saveState();
         g.reduceClipRegion (grFill);
         forEachPhaseRun ([&] (int phase, float x1, float x2)
         {
-            // Farbverlauf: Attack wird zum Ende hin kraeftiger (dort packt er am staerksten zu),
-            // Release ist am Anfang am kraeftigsten und blendet dann aus.
-            const auto strong = phaseColour (phase);
-            const auto faint  = phaseColour (phase).withAlpha (0.12f);
-            const bool isAttack = phase == 1;
-            g.setGradientFill (juce::ColourGradient (isAttack ? faint : strong, x1, 0.0f,
-                                                     isAttack ? strong : faint, x2, 0.0f, false));
+            // Vollfarbe: Blau = Attack, Gruen = Release (sofern in der Legende eingeschaltet)
+            if (! isLayerVisible (phase == 1 ? layerAttack : layerRelease))
+                return;
+            g.setColour (phaseColour (phase));
             g.fillRect (juce::Rectangle<float>::leftTopRightBottom (x1, grLane.getY(), x2, grLane.getBottom()));
         });
+
         g.restoreState();
 
         g.setColour (Colours::reduction);
-        g.strokePath (grLine, juce::PathStrokeType (1.5f));
+        g.strokePath (grLine, juce::PathStrokeType (3.0f, juce::PathStrokeType::mitered, juce::PathStrokeType::square));
+
+        // Gelbe Markierung: hier wurde ein Schlag erkannt (= Beginn des Attacks)
+        if (isLayerVisible (layerHit))
+        forEachPhaseRun ([&] (int phase, float x1, float)
+        {
+            if (phase != 1 || x1 <= area.getX() + 0.5f)   // nur Attacks, deren Anfang im Bild ist
+                return;
+            g.setColour (Colours::hit);
+            g.drawLine (x1, grLane.getY(), x1, grLane.getBottom(), 1.5f);
+            juce::Path marker;   // kleines Dreieck oben
+            marker.addTriangle (x1 - 5.0f, grLane.getY(), x1 + 5.0f, grLane.getY(), x1, grLane.getY() + 7.0f);
+            g.fillPath (marker);
+        });
 
         // Am Ende jedes Attacks (= Uebergang Blau -> Gruen) ist die Absenkung am groessten:
-        // dort eine senkrechte Linie, damit man den hoechsten GR-Punkt direkt sieht.
+        // dort eine senkrechte (schwarze) Linie, damit man den hoechsten GR-Punkt direkt sieht.
+        if (isLayerVisible (layerPeak))
         forEachPhaseRun ([&] (int phase, float, float x2)
         {
             if (phase != 1 || x2 >= area.getRight() - 0.5f)   // nur Attacks, die schon zu Ende sind
                 return;
 
-            // GR-Wert an dieser Stelle: oben kraeftig bis zur Kurve, darunter blass bis zur Skala
+            // GR-Wert an dieser Stelle: oben schwarz bis zur Kurve, darunter blass grau bis zur Skala
             const int col = juce::jlimit (0, numCols - 1, juce::roundToInt ((x2 - area.getX()) / colW) - 1);
             const auto& f = history[(size_t) ((writeIndex + col) % numCols)];
             const float yPeak = grLane.getY() + grLane.getHeight() * juce::jlimit (0.0f, 1.0f, f.gainReductionDb / maxGrDb);
 
-            g.setColour (Colours::text);
+            g.setColour (juce::Colours::black);   // schwarz auf der farbigen Flaeche
             g.drawLine (x2, grLane.getY(), x2, yPeak, 2.0f);
             g.setColour (Colours::text.withAlpha (0.25f));
             g.drawLine (x2, yPeak, x2, grLane.getBottom(), 1.0f);
@@ -203,27 +294,50 @@ void WaveformScope::paint (juce::Graphics& g)
             g.drawText ("-" + juce::String ((int) db), juce::Rectangle<float> (grLane.getRight() - 34.0f, y - 7.0f, 30.0f, 14.0f),
                         juce::Justification::centredRight);
         }
-        g.setColour (Colours::dimText);
-        g.drawText ("Gain Reduction", grLane.withTrimmedLeft (8.0f).removeFromTop (16.0f),
-                    juce::Justification::centredLeft);
+        drawBoxedText (g, "Gain Reduction", { grLane.getX() + 4.0f, grLane.getBottom() - 20.0f }, Colours::dimText, 11.0f);
     }
 
     // --- Legende ------------------------------------------------------------
-    auto legend = juce::Rectangle<float> (area.getX() + 8.0f, area.getBottom() - 20.0f, 460.0f, 14.0f);
-    auto drawKey = [&] (juce::Colour c, const juce::String& name)
+    // Breite jedes Eintrags nach Textlaenge, damit alles in die Anzeige passt.
+    // layer = -1: immer sichtbar; sonst per Klick an/aus (ausgeschaltet = gedimmt + durchgestrichen)
+    struct Key { juce::Colour colour; const char* name; int layer; };
+    const Key keys[] = {
+        { Colours::input, "Eingang", -1 }, { Colours::accent, "Ausgang", -1 }, { Colours::reduction, "Reduktion", -1 },
+        { Colours::attack, "Attack", layerAttack }, { Colours::release, "Release", layerRelease },
+        { Colours::protect, "Protect/Hold", layerProtect }, { juce::Colours::black, "Peak", layerPeak },
+        { Colours::hit, "Schlag", layerHit } };
+    const juce::Font legendFont { juce::FontOptions (12.0f) };
+    float legendW = 0.0f;
+    for (auto& k : keys) legendW += 14.0f + juce::GlyphArrangement::getStringWidth (legendFont, k.name) + 10.0f;
+
+    auto legend = juce::Rectangle<float> (area.getX() + 8.0f, area.getBottom() - 20.0f, legendW, 14.0f);
+    g.setColour (Colours::background.withAlpha (0.75f));
+    g.fillRect (legend.expanded (4.0f, 2.0f));
+    g.setFont (legendFont);
+    for (auto& k : keys)
     {
-        g.setColour (c);
-        g.fillRect (legend.removeFromLeft (10.0f).reduced (0.0f, 2.0f));
-        legend.removeFromLeft (4.0f);
-        g.setColour (Colours::dimText);
-        g.drawText (name, legend.removeFromLeft (70.0f), juce::Justification::centredLeft);
-    };
-    g.setFont (12.0f);
-    drawKey (Colours::input,     "Eingang");
-    drawKey (Colours::accent,    "Ausgang");
-    drawKey (Colours::reduction, "Reduktion");
-    drawKey (Colours::attack,    "Attack");
-    drawKey (Colours::release,   "Release");
+        const bool on = k.layer < 0 || isLayerVisible ((Layer) k.layer);
+        const float textW = juce::GlyphArrangement::getStringWidth (legendFont, k.name) + 10.0f;
+        const auto item = legend.removeFromLeft (14.0f + textW);
+        if (k.layer >= 0)
+            legendHitAreas[(size_t) k.layer] = item.expanded (2.0f, 3.0f);
+
+        auto swatch = item.withWidth (10.0f).reduced (0.0f, 2.0f);
+        g.setColour (k.colour.withMultipliedAlpha (on ? 1.0f : 0.3f));
+        g.fillRect (swatch);
+        if (k.layer == layerPeak)   // schwarzes Kaestchen braucht einen Rand
+        {
+            g.setColour (Colours::dimText.withMultipliedAlpha (on ? 1.0f : 0.3f));
+            g.drawRect (swatch, 1.0f);
+        }
+
+        const auto textArea = item.withTrimmedLeft (14.0f);
+        g.setColour (Colours::dimText.withMultipliedAlpha (on ? 1.0f : 0.35f));
+        g.drawText (k.name, textArea, juce::Justification::centredLeft);
+        if (! on)   // durchstreichen
+            g.drawHorizontalLine ((int) textArea.getCentreY(), textArea.getX(),
+                                  textArea.getX() + textW - 10.0f);
+    }
 
     g.setColour (Colours::grid.brighter (0.2f));
     g.drawRect (getLocalBounds(), 1);
@@ -521,10 +635,13 @@ void EnvelopeShapeEditor::mouseDown (const juce::MouseEvent& e)
 void EnvelopeShapeEditor::mouseDrag (const juce::MouseEvent& e)
 {
     if (dragging == nullptr) return;
-    // 1 Pixel nach oben = +1 %  (mit Shift feiner)
+    // Die Kurve folgt der Maus: 1 Pixel = 1 %  (mit Shift feiner).
+    // Attack steigt an: hoeherer Wert = Kurve hoeher -> Maus hoch = Wert hoch.
+    // Release faellt ab: hoeherer Wert = Kurve tiefer -> Maus runter = Wert hoch.
     const float sensitivity = e.mods.isShiftDown() ? 0.2f : 1.0f;
+    const float direction   = dragging->isAttack ? -1.0f : 1.0f;
     const float newValue = juce::jlimit (-100.0f, 100.0f,
-                                         dragStartValue - (float) e.getDistanceFromDragStartY() * sensitivity);
+                                         dragStartValue + direction * (float) e.getDistanceFromDragStartY() * sensitivity);
     dragging->attachment->setValueAsPartOfGesture (std::round (newValue));
 }
 

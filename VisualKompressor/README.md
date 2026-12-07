@@ -19,11 +19,16 @@ Ein Kompressor mit viel visuellem Feedback: Man sieht live, was der Kompressor m
 - Die **rote Linie** zeigt, wie viel dB gerade abgesenkt wird (oben 0 dB, unten -24 dB).
 - Hier sieht man Attack und Release richtig gut: schneller Absturz beim Kick (Attack),
   langsames Zurückkommen danach (Release). Dreh mal am Release-Regler und schau zu.
-- Die Fläche ist eingefärbt: **Blau = Attack** (der Kompressor packt zu, wird zum Ende hin
-  kräftiger) und **Grün = Release** (er lässt los, am Anfang am kräftigsten, dann blasser).
-  Wo die Absenkung gerade gleich bleibt, bleibt die Fläche rot.
-- Die **senkrechte weiße Linie** am Übergang von Blau zu Grün markiert den höchsten Punkt
-  der Gain Reduction bei jedem Schlag.
+- Die rote Linie ist dick, die Fläche darüber ist eingefärbt:
+  - **Gelbe Linie mit Dreieck** = hier wurde ein **Schlag** erkannt (der Attack beginnt).
+  - **Blau = Attack** (der Kompressor packt zu).
+  - **Schwarze Linie** = **Peak**, der höchste Punkt der Gain Reduction bei jedem Schlag.
+  - **Grün = Release** (er lässt los). Ein Release bleibt grün, bis der nächste Schlag kommt.
+  - **Magenta Schraffur** = **Protect/Hold**-Zeit (siehe Regler „Protect“).
+  - Wo die Absenkung gerade gleich bleibt, bleibt die Fläche rot.
+- **Legende anklicken:** Attack, Release, Protect/Hold, Peak und Schlag lassen sich per Klick
+  ein- und ausblenden (ausgeblendet = gedimmt + durchgestrichen). Die Auswahl wird mit dem
+  Projekt gespeichert. Eingang, Ausgang und Reduktion sind immer an.
 
 **3. Kompressorkurve (Mitte)**
 
@@ -32,15 +37,13 @@ Ein Kompressor mit viel visuellem Feedback: Man sieht live, was der Kompressor m
   Ratio, Knee oder Makeup drehst. Unter dem Threshold läuft sie parallel zur grauen
   1:1-Linie (nichts passiert), darüber wird sie flacher (je höher die Ratio, desto flacher).
 - Der **gelb hinterlegte Bereich** ist das Knee (weicher Übergang).
-- Der **weiße Punkt** zeigt, wo das Signal *gerade* ist. Die **rote senkrechte Linie**
-  darüber ist die aktuelle Absenkung.
-- Wenn der Punkt nicht genau auf der Kurve sitzt, ist das kein Fehler: Das ist Attack/Release
-  in Aktion. Beim Kick „hinkt“ der Kompressor kurz hinterher (Punkt über der Kurve),
-  danach hält er noch etwas fest (Punkt unter der Kurve).
+- Der **weiße Punkt** sitzt immer auf der Kurve, und zwar dort, wo die *aktuelle* Absenkung
+  hingehört. Beim Zupacken (Attack) läuft er die Kurve hoch, beim Loslassen (Release) langsam
+  wieder herunter. Die **rote senkrechte Linie** darüber ist die aktuelle Absenkung.
 
 **4. Kurven-Editor (rechts unten)** – hier formst du die Attack- (blau) und die Release-Kurve (grün).
 
-- Ins Feld klicken und die Maus **hoch/runter ziehen**: Die Kurve verbiegt sich.
+- Ins Feld klicken und ziehen: Die Kurve **folgt der Maus** (hoch/runter).
   **Shift** gedrückt = feiner, **Doppelklick** = zurück auf Standard.
 - **+ (bauchig):** schnell am Anfang, lange sanfte Annäherung am Ende (weich, natürlich).
 - **0 (klassisch):** wie ein normaler Kompressor (Standard, so klang das Plugin bisher).
@@ -54,7 +57,11 @@ Ein Kompressor mit viel visuellem Feedback: Man sieht live, was der Kompressor m
 > Bei Mix unter 100 % wird das trockene Signal dazugemischt, der Ausgang (orange) ist dann
 > entsprechend weniger stark komprimiert.
 
-## Kompressor-Typen (Auswahl „Typ“ oben im Fenster)
+## Kompressor-Typen (Schalter „Typ“ oben im Fenster)
+
+Den Typ wechselst du mit dem Schalter oben: **Klick rechts/Mitte = nächster Typ**,
+**Klick auf den linken Pfeil = vorheriger**, oder mit dem **Mausrad** durchblättern.
+Die Punkte unter dem Namen zeigen, welcher Typ gerade aktiv ist.
 
 Echte Hardware-Kompressoren klingen je nach Bauart sehr unterschiedlich. Der Visual Kompressor
 ahmt das typische *Verhalten* der bekanntesten Bauarten nach (keine exakten Kopien).
@@ -77,13 +84,18 @@ Tipps:
 
 ## Regler
 
+Die Regler sind in drei Gruppen sortiert: **PEGEL** (Threshold, Ratio, Knee),
+**ZEIT** (Attack blau, Release grün, Protect magenta, passend zur GR-Anzeige) und
+**AUSGANG** (Makeup, Mix).
+
 | Regler    | Bereich          | Was er macht |
 |-----------|------------------|--------------|
 | Threshold | -60 … 0 dB       | Ab diesem Pegel fängt der Kompressor an zu arbeiten |
 | Ratio     | 1:1 … 20:1       | Wie stark komprimiert wird (4:1 = 4 dB rein über Threshold → 1 dB raus) |
 | Knee      | 0 … 24 dB        | 0 = harter Einsatz, größer = weicherer, unauffälligerer Übergang |
-| Attack    | 0,1 … 200 ms     | Wie schnell er zupackt (kurz = Transienten weg, lang = mehr Punch) |
-| Release   | 5 … 2000 ms      | Wie schnell er wieder loslässt |
+| Attack    | 10 µs … 1 s      | Wie schnell er zupackt (kurz = Transienten weg, lang = mehr Punch). FET ist 5× schneller, Opto mind. 10 ms, Röhre 1,5× langsamer |
+| Release   | 1 ms … 5 s       | Wie schnell er wieder loslässt. Röhre 1,5× langsamer, Opto/Vintage mit zweistufigem Release |
+| Protect   | Aus … 2 s        | Sperrzeit nach jedem Peak: so lange kann kein neuer Attack beginnen, neue Schläge rutschen durch (Release läuft normal weiter). Aus = wie bisher |
 | Makeup    | -12 … +24 dB     | Lautstärke nach dem Komprimieren wieder anheben |
 | Mix       | 0 … 100 %        | Dry/Wet für Parallelkompression (100 % = nur komprimiert) |
 | Typ       | Clean … Vintage  | Bauart des Kompressors, siehe oben |

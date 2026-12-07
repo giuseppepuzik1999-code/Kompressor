@@ -29,10 +29,36 @@ struct LabeledKnob : public juce::Component
                  const juce::String& paramId, const juce::String& labelText);
 
     void resized() override;
+    void setAccentColour (juce::Colour c);   // Farbe von Skala und Beschriftung
 
     juce::Slider slider;
     juce::Label  label;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment;
+};
+
+//==============================================================================
+// Typ-Auswahl als Schalter: Klick rechts = naechster Typ, Klick links = vorheriger,
+// Mausrad = durchblaettern. Punkte darunter zeigen, wo man gerade ist.
+//==============================================================================
+class TypeSelector : public juce::Component
+{
+public:
+    explicit TypeSelector (juce::AudioProcessorValueTreeState& apvts);
+
+    void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
+
+    int getIndex() const noexcept { return index; }
+    std::function<void()> onChange;
+
+private:
+    void step (int delta);   // +1 = naechster, -1 = vorheriger (rundherum)
+
+    juce::StringArray names;
+    int   index = 0;
+    float wheelAccumulator = 0.0f;
+    std::unique_ptr<juce::ParameterAttachment> attachment;
 };
 
 //==============================================================================
@@ -57,12 +83,14 @@ private:
     GainReductionMeter grMeter;
     EnvelopeShapeEditor shapeEditor;
 
-    LabeledKnob threshold, ratio, knee, attack, release, makeup, mix;
+    LabeledKnob threshold, ratio, knee, attack, release, makeup, mix, protect;
 
     // Typ-Auswahl (Clean, VCA, FET, Opto, Roehre, Vintage) + kurze Erklaerung
-    juce::ComboBox typeBox;
+    TypeSelector   typeSelector;
     juce::Label    typeLabel, typeInfo;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> typeAttachment;
+
+    // Rahmen der Regler-Gruppen (werden in resized() berechnet, in paint() gezeichnet)
+    juce::Rectangle<int> groupLevel, groupTime, groupOutput;
     void updateTypeInfo();
 
     // Geglaettete Werte nur fuer die Anzeige

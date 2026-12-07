@@ -3,6 +3,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "PluginProcessor.h"
 #include <vector>
+#include <array>
 
 //==============================================================================
 // Farben, die ueberall in der Oberflaeche benutzt werden.
@@ -17,6 +18,8 @@ namespace Colours
     const juce::Colour reduction  { 0xffff4d6d };   // Gain Reduction (rot)
     const juce::Colour threshold  { 0xfff5d76e };   // Threshold-Linie (gelb)
     const juce::Colour attack     { 0xff0a7cff };   // Attack-Phase: Kompressor packt zu (sattes Blau)
+    const juce::Colour hit        { 0xffffe600 };   // Schlag erkannt (gelb)
+    const juce::Colour protect    { 0xffff1fd2 };   // Protect/Hold-Sperrzeit (Magenta)
     const juce::Colour release    { 0xff12d65a };   // Release-Phase: Kompressor laesst los (sattes Gruen)
     const juce::Colour text       { 0xffe6e6e6 };
     const juce::Colour dimText    { 0xff9aa0aa };
@@ -30,7 +33,16 @@ namespace Colours
 class WaveformScope : public juce::Component
 {
 public:
-    WaveformScope();
+    explicit WaveformScope (juce::AudioProcessorValueTreeState& apvts);
+
+    // Legende: Klick auf Attack/Release/Protect/Peak/Schlag schaltet die Anzeige an/aus
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseMove (const juce::MouseEvent&) override;
+
+    // Welche Markierungen gezeigt werden (gespeichert im Projekt, kein Automations-Parameter)
+    enum Layer { layerAttack = 0, layerRelease, layerProtect, layerPeak, layerHit, numLayers };
+    bool isLayerVisible (Layer) const;
+    void toggleLayer (Layer);
 
     void addFrame (const ScopeFrame& frame);   // neue Spalte rechts anhaengen
     void setThresholdDb (float newThresholdDb);
@@ -42,6 +54,10 @@ public:
 private:
     std::vector<ScopeFrame> history;           // Ringpuffer, nur im GUI-Thread benutzt
     std::vector<int>        phases;            // Attack/Release pro Spalte (beim Zeichnen berechnet)
+
+    juce::AudioProcessorValueTreeState& apvts;
+    std::array<juce::Rectangle<float>, numLayers> legendHitAreas;   // klickbare Legenden-Eintraege
+    int legendLayerAt (juce::Point<float>) const;
     int   writeIndex  = 0;
     float thresholdDb = -18.0f;
 };
@@ -88,7 +104,7 @@ struct GainReductionMeter : public juce::Component
 
 //==============================================================================
 // Editor fuer die Form der Attack- und Release-Kurve. Links Attack (blau),
-// rechts Release (gruen). Mit der Maus hoch/runter ziehen = Kurve bauchiger
+// rechts Release (gruen). Mit der Maus ziehen: die Kurve folgt der Maus (bauchiger
 // oder gestreckter, Doppelklick = zurueck auf Standard.
 //==============================================================================
 class EnvelopeShapeEditor : public juce::Component

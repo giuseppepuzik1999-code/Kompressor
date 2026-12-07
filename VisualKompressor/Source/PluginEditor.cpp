@@ -10,7 +10,7 @@ KompressorLookAndFeel::KompressorLookAndFeel()
 }
 
 void KompressorLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int width, int height,
-                                              float sliderPos, float startAngle, float endAngle, juce::Slider&)
+                                              float sliderPos, float startAngle, float endAngle, juce::Slider& slider)
 {
     const auto bounds = juce::Rectangle<int> (x, y, width, height).toFloat().reduced (4.0f);
     const float radius = juce::jmin (bounds.getWidth(), bounds.getHeight()) * 0.5f;
@@ -23,7 +23,8 @@ void KompressorLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, i
     {
         const float a = startAngle + (endAngle - startAngle) * (float) i / 10.0f;
         const auto dir = juce::Point<float> (std::sin (a), -std::cos (a));
-        g.setColour (a <= angle + 0.001f ? Colours::accent : Colours::grid.brighter (0.6f));
+        g.setColour (a <= angle + 0.001f ? slider.findColour (juce::Slider::rotarySliderFillColourId)
+                                         : Colours::grid.brighter (0.6f));
         g.drawLine ({ centre + dir * tickInner, centre + dir * tickOuter }, i % 5 == 0 ? 2.0f : 1.2f);
     }
 
@@ -80,7 +81,7 @@ LabeledKnob::LabeledKnob (juce::AudioProcessorValueTreeState& apvts,
                           const juce::String& paramId, const juce::String& labelText)
 {
     slider.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
-    slider.setTextBoxStyle (juce::Slider::TextBoxBelow, false, 80, 20);
+    slider.setTextBoxStyle (juce::Slider::TextBoxBelow, false, 74, 20);
     slider.setColour (juce::Slider::rotarySliderFillColourId,    Colours::accent);
     slider.setColour (juce::Slider::rotarySliderOutlineColourId, Colours::panel.brighter (0.2f));
     slider.setColour (juce::Slider::thumbColourId,               Colours::text);
@@ -97,6 +98,12 @@ LabeledKnob::LabeledKnob (juce::AudioProcessorValueTreeState& apvts,
     attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (apvts, paramId, slider);
 }
 
+void LabeledKnob::setAccentColour (juce::Colour c)
+{
+    slider.setColour (juce::Slider::rotarySliderFillColourId, c);
+    label.setColour (juce::Label::textColourId, c);
+}
+
 void LabeledKnob::resized()
 {
     auto area = getLocalBounds();
@@ -105,8 +112,84 @@ void LabeledKnob::resized()
 }
 
 //==============================================================================
+TypeSelector::TypeSelector (juce::AudioProcessorValueTreeState& apvts)
+    : names (VisualKompressorProcessor::getTypeNames())
+{
+    attachment = std::make_unique<juce::ParameterAttachment> (*apvts.getParameter ("type"), [this] (float v)
+    {
+        index = juce::jlimit (0, names.size() - 1, juce::roundToInt (v));
+        repaint();
+        if (onChange) onChange();
+    });
+    attachment->sendInitialUpdate();
+    setMouseCursor (juce::MouseCursor::PointingHandCursor);
+}
+
+void TypeSelector::step (int delta)
+{
+    const int n = names.size();
+    attachment->setValueAsCompleteGesture ((float) (((index + delta) % n + n) % n));
+}
+
+void TypeSelector::mouseDown (const juce::MouseEvent& e)
+{
+    step (e.position.x < (float) getWidth() * 0.33f ? -1 : 1);
+}
+
+void TypeSelector::mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails& wheel)
+{
+    // Kleine Bewegungen (Touchpad) sammeln, damit nicht jeder Hauch weiterschaltet
+    wheelAccumulator += wheel.deltaY;
+    if (std::abs (wheelAccumulator) >= 0.12f)
+    {
+        step (wheelAccumulator > 0.0f ? -1 : 1);   // Rad hoch = vorheriger, runter = naechster
+        wheelAccumulator = 0.0f;
+    }
+}
+
+void TypeSelector::paint (juce::Graphics& g)
+{
+    auto area = getLocalBounds().toFloat();
+    g.setColour (Colours::panel);
+    g.fillRect (area);
+    g.setColour (Colours::accent.withAlpha (0.7f));
+    g.drawRect (area, 1.0f);
+
+    // Pfeile links/rechts
+    auto drawArrow = [&] (juce::Rectangle<float> r, bool left)
+    {
+        const auto c = r.getCentre();
+        juce::Path p;
+        if (left) p.addTriangle (c.x + 4.0f, c.y - 6.0f, c.x + 4.0f, c.y + 6.0f, c.x - 4.0f, c.y);
+        else      p.addTriangle (c.x - 4.0f, c.y - 6.0f, c.x - 4.0f, c.y + 6.0f, c.x + 4.0f, c.y);
+        g.setColour (Colours::accent);
+        g.fillPath (p);
+    };
+    auto inner = area.reduced (1.0f);
+    drawArrow (inner.removeFromLeft (26.0f), true);
+    drawArrow (inner.removeFromRight (26.0f), false);
+
+    // Name
+    auto textArea = inner.withTrimmedBottom (7.0f);
+    g.setColour (Colours::text);
+    g.setFont (juce::FontOptions (15.0f, juce::Font::bold));
+    g.drawText (names[index], textArea, juce::Justification::centred);
+
+    // Positions-Punkte (quadratisch, passend zum eckigen Design)
+    const float dot = 4.0f, gap = 4.0f;
+    const float totalW = (float) names.size() * dot + (float) (names.size() - 1) * gap;
+    float x = inner.getCentreX() - totalW * 0.5f;
+    for (int i = 0; i < names.size(); ++i, x += dot + gap)
+    {
+        g.setColour (i == index ? Colours::accent : Colours::grid.brighter (0.5f));
+        g.fillRect (x, inner.getBottom() - 7.0f, dot, dot);
+    }
+}
+
+//==============================================================================
 VisualKompressorEditor::VisualKompressorEditor (VisualKompressorProcessor& p)
     : AudioProcessorEditor (&p), processor (p),
+      scope (p.apvts),
       shapeEditor (p.apvts),
       threshold (p.apvts, "threshold", "Threshold"),
       ratio     (p.apvts, "ratio",     "Ratio"),
@@ -114,7 +197,9 @@ VisualKompressorEditor::VisualKompressorEditor (VisualKompressorProcessor& p)
       attack    (p.apvts, "attack",    "Attack"),
       release   (p.apvts, "release",   "Release"),
       makeup    (p.apvts, "makeup",    "Makeup"),
-      mix       (p.apvts, "mix",       "Mix")
+      mix       (p.apvts, "mix",       "Mix"),
+      protect   (p.apvts, "protect",   "Protect"),
+      typeSelector (p.apvts)
 {
     setLookAndFeel (&lookAndFeel);   // gilt fuer alle Kinder (Regler, Auswahl)
     addAndMakeVisible (scope);
@@ -122,7 +207,7 @@ VisualKompressorEditor::VisualKompressorEditor (VisualKompressorProcessor& p)
     addAndMakeVisible (grMeter);
     addAndMakeVisible (shapeEditor);
 
-    for (auto* knob : { &threshold, &ratio, &knee, &attack, &release, &makeup, &mix })
+    for (auto* knob : { &threshold, &ratio, &knee, &attack, &release, &protect, &makeup, &mix })
         addAndMakeVisible (knob);
 
     // --- Typ-Auswahl ---------------------------------------------------------
@@ -131,14 +216,13 @@ VisualKompressorEditor::VisualKompressorEditor (VisualKompressorProcessor& p)
     typeLabel.setJustificationType (juce::Justification::centredRight);
     addAndMakeVisible (typeLabel);
 
-    typeBox.addItemList (VisualKompressorProcessor::getTypeNames(), 1);   // IDs 1..6
-    typeBox.setColour (juce::ComboBox::backgroundColourId, Colours::panel);
-    typeBox.setColour (juce::ComboBox::textColourId,       Colours::text);
-    typeBox.setColour (juce::ComboBox::outlineColourId,    Colours::accent.withAlpha (0.6f));
-    typeBox.setColour (juce::ComboBox::arrowColourId,      Colours::accent);
-    addAndMakeVisible (typeBox);
-    typeAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (p.apvts, "type", typeBox);
-    typeBox.onChange = [this] { updateTypeInfo(); };
+    typeSelector.onChange = [this] { updateTypeInfo(); };
+    addAndMakeVisible (typeSelector);
+
+    // Zeit-Regler in den Farben der GR-Anzeige
+    attack.setAccentColour  (Colours::attack);
+    release.setAccentColour (Colours::release);
+    protect.setAccentColour (Colours::protect);
 
     typeInfo.setColour (juce::Label::textColourId, Colours::dimText);
     typeInfo.setFont (juce::FontOptions (12.5f));
@@ -166,6 +250,24 @@ void VisualKompressorEditor::paint (juce::Graphics& g)
     g.setColour (Colours::dimText);
     g.setFont (juce::FontOptions (13.0f));
     g.drawText ("Bebe Audio", titleArea, juce::Justification::centredRight);
+
+    // Regler-Gruppen: eckiger Rahmen mit Ueberschrift
+    auto drawGroup = [&] (juce::Rectangle<int> r, const juce::String& title)
+    {
+        if (r.isEmpty()) return;
+        g.setColour (Colours::grid.brighter (0.3f));
+        g.drawRect (r.withTrimmedTop (7), 1);
+        g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
+        const int w = (int) juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), title) + 12;
+        auto titleBox = juce::Rectangle<int> (r.getX() + 8, r.getY(), w, 14);
+        g.setColour (Colours::background);
+        g.fillRect (titleBox);
+        g.setColour (Colours::dimText);
+        g.drawText (title, titleBox, juce::Justification::centred);
+    };
+    drawGroup (groupLevel,  "PEGEL");
+    drawGroup (groupTime,   "ZEIT");
+    drawGroup (groupOutput, "AUSGANG");
 }
 
 void VisualKompressorEditor::updateTypeInfo()
@@ -179,7 +281,7 @@ void VisualKompressorEditor::updateTypeInfo()
         "Ratio w\xc3\xa4" "chst mit dem Pegel, warme R\xc3\xb6hren-Obert\xc3\xb6ne",
         "R\xc3\xbc" "ckkopplung, Opto-Release, Band-W\xc3\xa4rme, weiche H\xc3\xb6hen"
     };
-    const int index = juce::jlimit (0, VisualKompressorProcessor::numTypes - 1, typeBox.getSelectedItemIndex());
+    const int index = juce::jlimit (0, VisualKompressorProcessor::numTypes - 1, typeSelector.getIndex());
     typeInfo.setText (juce::String::fromUTF8 (infos[index]), juce::dontSendNotification);
 }
 
@@ -191,7 +293,7 @@ void VisualKompressorEditor::resized()
     header.removeFromRight (90);                    // "Bebe Audio"
     typeLabel.setBounds (header.removeFromLeft (36));
     header.removeFromLeft (6);
-    typeBox.setBounds (header.removeFromLeft (170));
+    typeSelector.setBounds (header.removeFromLeft (190));
     header.removeFromLeft (10);
     typeInfo.setBounds (header);
 
@@ -206,13 +308,24 @@ void VisualKompressorEditor::resized()
     visRow.removeFromRight (8);
     scope.setBounds (visRow);
 
-    // Unten: die sieben Regler
-    area.removeFromTop (10);
-    shapeEditor.setBounds (area.removeFromRight (290).withTrimmedTop (6).withTrimmedBottom (4));
-    area.removeFromRight (8);
-    const int knobWidth = area.getWidth() / 7;
-    for (auto* knob : { &threshold, &ratio, &knee, &attack, &release, &makeup, &mix })
-        knob->setBounds (area.removeFromLeft (knobWidth).reduced (4));
+    // Unten: Regler in drei Gruppen + Kurven-Editor
+    area.removeFromTop (8);
+    shapeEditor.setBounds (area.removeFromRight (290).withTrimmedTop (6).withTrimmedBottom (2));
+    area.removeFromRight (10);
+
+    const int gap = 10;
+    const int knobWidth = (area.getWidth() - 2 * gap) / 8;
+    auto layoutGroup = [&] (juce::Rectangle<int>& groupRect, std::initializer_list<LabeledKnob*> knobs)
+    {
+        groupRect = area.removeFromLeft (knobWidth * (int) knobs.size());
+        auto inner = groupRect.withTrimmedTop (16);   // Platz fuer die Gruppen-Ueberschrift
+        for (auto* knob : knobs)
+            knob->setBounds (inner.removeFromLeft (knobWidth).reduced (2, 0));
+        area.removeFromLeft (gap);
+    };
+    layoutGroup (groupLevel,  { &threshold, &ratio, &knee });
+    layoutGroup (groupTime,   { &attack, &release, &protect });
+    layoutGroup (groupOutput, { &makeup, &mix });
 }
 
 void VisualKompressorEditor::timerCallback()
@@ -241,7 +354,22 @@ void VisualKompressorEditor::timerCallback()
     const int type = (int) param ("type");
     curve.setParameters (thresholdDb, param ("ratio"),
                          VisualKompressorProcessor::effectiveKneeDb (type, param ("knee")), param ("makeup"));
-    curve.setLevel (displayInputDb, displayGrDb);
+    // Punkt auf der Kurve: Wir suchen den Eingangspegel, bei dem die Kennlinie genau
+    // die Absenkung ergibt, die der Kompressor GERADE macht. So sitzt der Punkt immer
+    // auf der Linie und zeigt trotzdem Attack/Release: beim Zupacken laeuft er die
+    // Kurve hoch, beim Loslassen langsam wieder herunter.
+    {
+        const float ratioNow = param ("ratio");
+        const float kneeNow  = VisualKompressorProcessor::effectiveKneeDb (type, param ("knee"));
+        float pointInputDb;
+        if (displayGrDb > 0.05f)
+            pointInputDb = VisualKompressorProcessor::inputForGainReductionDb (displayGrDb, thresholdDb, ratioNow, kneeNow);
+        else
+            pointInputDb = std::min (displayInputDb, thresholdDb - kneeNow * 0.5f);   // unter dem Threshold: echter Pegel
+
+        curve.setLevel (pointInputDb,
+                        VisualKompressorProcessor::computeGainReductionDb (pointInputDb, thresholdDb, ratioNow, kneeNow));
+    }
     scope.setThresholdDb (thresholdDb);
     grMeter.setValueDb (displayGrDb);
 

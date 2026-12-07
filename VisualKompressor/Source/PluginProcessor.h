@@ -15,6 +15,8 @@ struct ScopeFrame
     float gainReductionDb = 0.0f; // groesste Absenkung in diesem Abschnitt (dB, positiv)
     float grChangeDb      = 0.0f; // wie sich die Absenkung in diesem Abschnitt veraendert hat:
                                   // > 0 = Kompressor packt zu (Attack), < 0 = laesst los (Release)
+    bool  peakTrigger     = false;  // in diesem Abschnitt war ein GR-Peak (weisse Linie)
+    bool  protectActive   = false;  // Protect-Sperrzeit lief (kein neuer Attack moeglich)
 };
 
 //==============================================================================
@@ -130,6 +132,21 @@ public:
     static float computeGainReductionDb (float inputDb, float thresholdDb,
                                          float ratio, float kneeDb) noexcept;
 
+    // Umkehrung der Kennlinie: bei welchem Eingangspegel ergibt sich genau diese
+    // Absenkung? (Fuer den Punkt auf der Kurve in der Anzeige.)
+    static float inputForGainReductionDb (float gainReductionDb, float thresholdDb,
+                                          float ratio, float kneeDb) noexcept
+    {
+        if (ratio <= 1.0f) return thresholdDb;   // 1:1 komprimiert nie
+        float lo = thresholdDb - kneeDb * 0.5f, hi = 60.0f;
+        for (int i = 0; i < 40; ++i)             // Intervallhalbierung, die Kennlinie steigt monoton
+        {
+            const float mid = 0.5f * (lo + hi);
+            if (computeGainReductionDb (mid, thresholdDb, ratio, kneeDb) < gainReductionDb) lo = mid; else hi = mid;
+        }
+        return 0.5f * (lo + hi);
+    }
+
     // Die Namen in der Typ-Auswahl und die Eigenschaften jedes Typs
     static juce::StringArray getTypeNames();
     static constexpr int numTypes = 6;
@@ -186,6 +203,12 @@ private:
     float  feedbackLevelDb = -120.0f; // Ausgangspegel vom letzten Sample (Rueckkopplung)
     int    lastType   = 0;
 
+    // Peak-Erkennung + Protect-Sperre
+    bool   peakArmed          = false;
+    float  peakExtremeDb      = 0.0f;
+    int    lockoutSamplesLeft = 0;
+    int    protectSamples     = 0;
+
     // Pro Kanal: DC-Filter nach der Saettigung und Tiefpass fuer Vintage
     std::array<float, 2> dcX1 {}, dcY1 {}, lowpassState {};
     float dcCoeff = 0.9995f, rmsCoeff = 0.999f, slowAttackCoeff = 0.9999f;
@@ -209,6 +232,7 @@ private:
     std::atomic<float>* typeParam      = nullptr;
     std::atomic<float>* attackShapeParam  = nullptr;
     std::atomic<float>* releaseShapeParam = nullptr;
+    std::atomic<float>* protectParam      = nullptr;
 
     // Weiche Uebergaenge, damit Reglerbewegungen nicht knacksen
     juce::SmoothedValue<float> makeupGainSmoothed, mixSmoothed;

@@ -19,6 +19,7 @@ VisualKompressorProcessor::VisualKompressorProcessor()
     typeParam      = apvts.getRawParameterValue ("type");
     attackShapeParam  = apvts.getRawParameterValue ("attackShape");
     releaseShapeParam = apvts.getRawParameterValue ("releaseShape");
+    protectParam      = apvts.getRawParameterValue ("protect");
 }
 
 //==============================================================================
@@ -98,7 +99,12 @@ VisualKompressorProcessor::createParameterLayout()
     std::vector<std::unique_ptr<RangedAudioParameter>> params;
 
     auto dB = [] (float v, int) { return String (v, 1) + " dB"; };
-    auto ms = [] (float v, int) { return v < 10.0f ? String (v, 2) + " ms" : String (v, 0) + " ms"; };
+    auto ms = [] (float v, int)
+    {
+        if (v >= 1000.0f) return String (v / 1000.0f, 2) + " s";
+        if (v < 1.0f)     return String (v * 1000.0f, 0) + String::fromUTF8 (" \xc2\xb5s");   // Mikrosekunden
+        return v < 10.0f ? String (v, 2) + " ms" : String (v, 0) + " ms";
+    };
 
     // Threshold: ab welchem Pegel komprimiert wird
     params.push_back (std::make_unique<AudioParameterFloat> (
@@ -121,14 +127,17 @@ VisualKompressorProcessor::createParameterLayout()
         AudioParameterFloatAttributes().withStringFromValueFunction (dB)));
 
     // Attack: wie schnell der Kompressor zupackt
-    NormalisableRange<float> attackRange (0.1f, 200.0f, 0.01f);
+    // Bereich: 10 Mikrosekunden (FET-schnell) bis 1 Sekunde. Die gespeicherten Werte
+    // sind echte Zeiten, alte Projekte laden also mit derselben Attack-Zeit.
+    NormalisableRange<float> attackRange (0.01f, 1000.0f, 0.01f);
     attackRange.setSkewForCentre (10.0f);
     params.push_back (std::make_unique<AudioParameterFloat> (
         ParameterID { "attack", 1 }, "Attack", attackRange, 10.0f,
         AudioParameterFloatAttributes().withStringFromValueFunction (ms)));
 
     // Release: wie schnell er wieder loslaesst
-    NormalisableRange<float> releaseRange (5.0f, 2000.0f, 0.1f);
+    // Bereich: 1 ms bis 5 Sekunden
+    NormalisableRange<float> releaseRange (1.0f, 5000.0f, 0.1f);
     releaseRange.setSkewForCentre (150.0f);
     params.push_back (std::make_unique<AudioParameterFloat> (
         ParameterID { "release", 1 }, "Release", releaseRange, 150.0f,
@@ -166,6 +175,14 @@ VisualKompressorProcessor::createParameterLayout()
         ParameterID { "releaseShape", 1 }, "Release Curve",
         NormalisableRange<float> (-100.0f, 100.0f, 1.0f), 0.0f,
         AudioParameterFloatAttributes().withStringFromValueFunction (shapeText)));
+
+    // Protect: Sperrzeit nach jedem Peak, in der kein neuer Attack beginnen kann (0 = aus)
+    NormalisableRange<float> protectRange (0.0f, 2000.0f, 0.1f);
+    protectRange.setSkewForCentre (100.0f);
+    params.push_back (std::make_unique<AudioParameterFloat> (
+        ParameterID { "protect", 1 }, "Protect", protectRange, 0.0f,
+        AudioParameterFloatAttributes().withStringFromValueFunction (
+            [ms] (float v, int i) { return v < 0.05f ? String ("Aus") : ms (v, i); })));
 
     return { params.begin(), params.end() };
 }
@@ -229,6 +246,9 @@ float VisualKompressorProcessor::computeGainReductionDb (float inputDb, float th
 void VisualKompressorProcessor::resetCharacterState() noexcept
 {
     slowEnvelopeDb  = 0.0f;
+    peakArmed          = false;
+    peakExtremeDb      = 0.0f;
+    lockoutSamplesLeft = 0;
     rmsState        = 0.0f;
     feedbackLevelDb = -120.0f;
     dcX1.fill (0.0f);
@@ -285,6 +305,9 @@ void VisualKompressorProcessor::processBlock (juce::AudioBuffer<float>& buffer, 
     const float releaseCoeff     = std::exp (-1.0f / (0.001f * releaseMs     * fs));
     const float slowReleaseCoeff = std::exp (-1.0f / (0.001f * slowReleaseMs * fs));
 
+    // Protect-Sperrzeit in Samples
+    protectSamples = (int) (protectParam->load() * 0.001f * fs);
+
     // Kurvenform fuer Attack und Release
     const float attackN       = shapeExponent (attackShapeParam->load());
     const float releaseN      = shapeExponent (releaseShapeParam->load());
@@ -340,13 +363,52 @@ void VisualKompressorProcessor::processBlock (juce::AudioBuffer<float>& buffer, 
 
         // 3) Glaetten: schnell rein (Attack), langsam raus (Release)
         //    Die Kurvenform bestimmt, wie die Geschwindigkeit vom Restweg abhaengt.
-        const float distance = targetReductionDb - envelopeDb;
+        float distance = targetReductionDb - envelopeDb;
+
+        // Protect: Nach einem Peak darf waehrend der Sperrzeit kein neuer Attack
+        // beginnen. Die Absenkung steigt nicht weiter (neue Peaks rutschen durch),
+        // loslassen (Release) darf sie aber normal.
+        bool lockedNow = false;
+        if (lockoutSamplesLeft > 0)
+        {
+            --lockoutSamplesLeft;
+            lockedNow = true;
+            if (distance > 0.0f)
+                distance = 0.0f;
+        }
+
         const bool  attacking = distance > 0.0f;
         const float fraction = shapedFraction (distance,
                                                1.0f - (attacking ? attackCoeff : releaseCoeff),
                                                attacking ? attackN : releaseN,
                                                attacking ? attackScaleN : releaseScaleN);
         envelopeDb += juce::jmin (fraction, coeffLimit) * distance;
+
+        // Peak-Erkennung ("Trigger"): Die Absenkung ist gestiegen und faellt jetzt
+        // wieder um mehr als 0,5 dB -> der hoechste Punkt ist vorbei. Das ist die
+        // weisse Linie in der Anzeige. Danach startet die Protect-Sperrzeit.
+        bool triggeredNow = false;
+        constexpr float triggerHysteresisDb = 0.5f;
+        if (peakArmed)
+        {
+            peakExtremeDb = std::max (peakExtremeDb, envelopeDb);
+            if (envelopeDb < peakExtremeDb - triggerHysteresisDb)
+            {
+                triggeredNow       = true;
+                peakArmed          = false;
+                peakExtremeDb      = envelopeDb;
+                lockoutSamplesLeft = protectSamples;
+            }
+        }
+        else
+        {
+            peakExtremeDb = std::min (peakExtremeDb, envelopeDb);
+            if (envelopeDb > peakExtremeDb + triggerHysteresisDb)
+            {
+                peakArmed     = true;      // neuer Attack hat begonnen
+                peakExtremeDb = envelopeDb;
+            }
+        }
 
         float reductionDb = envelopeDb;
         if (character.twoStageRelease)
@@ -399,6 +461,8 @@ void VisualKompressorProcessor::processBlock (juce::AudioBuffer<float>& buffer, 
         pendingFrame.inputPeak       = std::max (pendingFrame.inputPeak, peak);
         pendingFrame.outputPeak      = std::max (pendingFrame.outputPeak, outPeak);
         pendingFrame.gainReductionDb = std::max (pendingFrame.gainReductionDb, reductionDb);
+        pendingFrame.peakTrigger     = pendingFrame.peakTrigger || triggeredNow;
+        pendingFrame.protectActive   = pendingFrame.protectActive || lockedNow;
 
         if (++samplesInFrame >= samplesPerFrame)
         {
