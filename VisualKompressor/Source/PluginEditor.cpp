@@ -1,6 +1,81 @@
 #include "PluginEditor.h"
 
 //==============================================================================
+KompressorLookAndFeel::KompressorLookAndFeel()
+{
+    setColour (juce::PopupMenu::backgroundColourId,            Colours::panel);
+    setColour (juce::PopupMenu::textColourId,                  Colours::text);
+    setColour (juce::PopupMenu::highlightedBackgroundColourId, Colours::accent.withAlpha (0.35f));
+    setColour (juce::PopupMenu::highlightedTextColourId,       Colours::text);
+}
+
+void KompressorLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int width, int height,
+                                              float sliderPos, float startAngle, float endAngle, juce::Slider&)
+{
+    const auto bounds = juce::Rectangle<int> (x, y, width, height).toFloat().reduced (4.0f);
+    const float radius = juce::jmin (bounds.getWidth(), bounds.getHeight()) * 0.5f;
+    const auto  centre = bounds.getCentre();
+    const float angle  = startAngle + sliderPos * (endAngle - startAngle);
+
+    // 1) Skalenstriche rund um den Knopf (wie auf einer Frontplatte)
+    const float tickInner = radius * 0.86f, tickOuter = radius;
+    for (int i = 0; i <= 10; ++i)
+    {
+        const float a = startAngle + (endAngle - startAngle) * (float) i / 10.0f;
+        const auto dir = juce::Point<float> (std::sin (a), -std::cos (a));
+        g.setColour (a <= angle + 0.001f ? Colours::accent : Colours::grid.brighter (0.6f));
+        g.drawLine ({ centre + dir * tickInner, centre + dir * tickOuter }, i % 5 == 0 ? 2.0f : 1.2f);
+    }
+
+    // 2) Der Knopf selbst: dunkler Metall-Look mit Verlauf und Rand
+    const float knobR = radius * 0.72f;
+    const auto knob = juce::Rectangle<float> (knobR * 2.0f, knobR * 2.0f).withCentre (centre);
+
+    g.setColour (juce::Colours::black.withAlpha (0.6f));                       // Schatten
+    g.fillEllipse (knob.translated (0.0f, 2.0f).expanded (1.0f));
+
+    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff4a4e57), knob.getX(), knob.getY(),
+                                             juce::Colour (0xff16181c), knob.getRight(), knob.getBottom(), false));
+    g.fillEllipse (knob);
+
+    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff2c2f35), centre.x, knob.getY(),
+                                             juce::Colour (0xff1c1e22), centre.x, knob.getBottom(), false));
+    g.fillEllipse (knob.reduced (knobR * 0.12f));                              // Kappe
+
+    g.setColour (juce::Colour (0xff5a5f69));
+    g.drawEllipse (knob, 1.2f);
+
+    // 3) Zeiger: weisse Linie von innen zum Rand der Kappe
+    const auto dir = juce::Point<float> (std::sin (angle), -std::cos (angle));
+    g.setColour (Colours::text);
+    g.drawLine ({ centre + dir * (knobR * 0.25f), centre + dir * (knobR * 0.85f) }, 3.0f);
+}
+
+void KompressorLookAndFeel::drawComboBox (juce::Graphics& g, int width, int height, bool,
+                                          int, int, int, int, juce::ComboBox& box)
+{
+    const auto area = juce::Rectangle<int> (0, 0, width, height).toFloat();
+    g.setColour (box.findColour (juce::ComboBox::backgroundColourId));
+    g.fillRect (area);
+    g.setColour (box.findColour (juce::ComboBox::outlineColourId));
+    g.drawRect (area, 1.0f);
+
+    // Pfeil rechts
+    const auto arrow = juce::Rectangle<float> ((float) width - 22.0f, (float) height * 0.5f - 3.0f, 10.0f, 6.0f);
+    juce::Path p;
+    p.addTriangle (arrow.getX(), arrow.getY(), arrow.getRight(), arrow.getY(), arrow.getCentreX(), arrow.getBottom());
+    g.setColour (box.findColour (juce::ComboBox::arrowColourId));
+    g.fillPath (p);
+}
+
+void KompressorLookAndFeel::drawPopupMenuBackground (juce::Graphics& g, int width, int height)
+{
+    g.fillAll (findColour (juce::PopupMenu::backgroundColourId));
+    g.setColour (Colours::accent.withAlpha (0.6f));
+    g.drawRect (0, 0, width, height, 1);
+}
+
+//==============================================================================
 LabeledKnob::LabeledKnob (juce::AudioProcessorValueTreeState& apvts,
                           const juce::String& paramId, const juce::String& labelText)
 {
@@ -40,6 +115,7 @@ VisualKompressorEditor::VisualKompressorEditor (VisualKompressorProcessor& p)
       makeup    (p.apvts, "makeup",    "Makeup"),
       mix       (p.apvts, "mix",       "Mix")
 {
+    setLookAndFeel (&lookAndFeel);   // gilt fuer alle Kinder (Regler, Auswahl)
     addAndMakeVisible (scope);
     addAndMakeVisible (curve);
     addAndMakeVisible (grMeter);
@@ -69,6 +145,11 @@ VisualKompressorEditor::VisualKompressorEditor (VisualKompressorProcessor& p)
 
     setSize (980, 520);
     startTimerHz (60);   // Anzeigen 60x pro Sekunde aktualisieren
+}
+
+VisualKompressorEditor::~VisualKompressorEditor()
+{
+    setLookAndFeel (nullptr);
 }
 
 void VisualKompressorEditor::paint (juce::Graphics& g)

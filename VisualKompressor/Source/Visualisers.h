@@ -9,13 +9,15 @@
 //==============================================================================
 namespace Colours
 {
-    const juce::Colour background { 0xff1e2128 };
-    const juce::Colour panel      { 0xff2a2e37 };
-    const juce::Colour grid       { 0xff3a3f4a };
+    const juce::Colour background { 0xff000000 };   // schwarz
+    const juce::Colour panel      { 0xff0e0f12 };
+    const juce::Colour grid       { 0xff262930 };
     const juce::Colour input      { 0xff6f7d95 };   // Signal vor dem Kompressor (grau-blau)
     const juce::Colour accent     { 0xffff8a3d };   // Signal nach dem Kompressor (orange)
     const juce::Colour reduction  { 0xffff4d6d };   // Gain Reduction (rot)
     const juce::Colour threshold  { 0xfff5d76e };   // Threshold-Linie (gelb)
+    const juce::Colour attack     { 0xff0a7cff };   // Attack-Phase: Kompressor packt zu (sattes Blau)
+    const juce::Colour release    { 0xff12d65a };   // Release-Phase: Kompressor laesst los (sattes Gruen)
     const juce::Colour text       { 0xffe6e6e6 };
     const juce::Colour dimText    { 0xff9aa0aa };
 }

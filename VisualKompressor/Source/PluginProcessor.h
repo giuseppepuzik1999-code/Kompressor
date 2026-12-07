@@ -13,6 +13,8 @@ struct ScopeFrame
     float inputPeak  = 0.0f;   // lautester Wert VOR dem Kompressor (linear, 0..1+)
     float outputPeak = 0.0f;   // lautester Wert NACH dem Kompressor (linear)
     float gainReductionDb = 0.0f; // groesste Absenkung in diesem Abschnitt (dB, positiv)
+    float grChangeDb      = 0.0f; // wie sich die Absenkung in diesem Abschnitt veraendert hat:
+                                  // > 0 = Kompressor packt zu (Attack), < 0 = laesst los (Release)
 };
 
 //==============================================================================
@@ -163,6 +165,7 @@ private:
     int        samplesPerFrame   = 294;
     int        samplesInFrame    = 0;
     ScopeFrame pendingFrame;
+    float      frameStartReductionDb = 0.0f;   // Absenkung zu Beginn der aktuellen Spalte
 
     // Zeiger auf die Parameterwerte (schneller Zugriff im Audio-Thread)
     std::atomic<float>* thresholdParam = nullptr;

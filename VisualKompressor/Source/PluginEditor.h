@@ -5,6 +5,22 @@
 #include "Visualisers.h"
 
 //==============================================================================
+// Eigenes Aussehen: Regler wie echte Drehknoepfe, alles mit eckigen Kanten.
+//==============================================================================
+struct KompressorLookAndFeel : public juce::LookAndFeel_V4
+{
+    KompressorLookAndFeel();
+
+    void drawRotarySlider (juce::Graphics&, int x, int y, int width, int height,
+                           float sliderPos, float startAngle, float endAngle, juce::Slider&) override;
+
+    void drawComboBox (juce::Graphics&, int width, int height, bool isButtonDown,
+                       int buttonX, int buttonY, int buttonW, int buttonH, juce::ComboBox&) override;
+
+    void drawPopupMenuBackground (juce::Graphics&, int width, int height) override;
+};
+
+//==============================================================================
 // Ein Drehregler mit Beschriftung darueber, verbunden mit einem Parameter.
 //==============================================================================
 struct LabeledKnob : public juce::Component
@@ -25,7 +41,7 @@ class VisualKompressorEditor : public juce::AudioProcessorEditor,
 {
 public:
     explicit VisualKompressorEditor (VisualKompressorProcessor&);
-    ~VisualKompressorEditor() override = default;
+    ~VisualKompressorEditor() override;
 
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -34,6 +50,7 @@ private:
     void timerCallback() override;
 
     VisualKompressorProcessor& processor;
+    KompressorLookAndFeel lookAndFeel;   // muss VOR allen Reglern stehen (wird zuerst gebaut, zuletzt geloescht)
 
     WaveformScope      scope;
     TransferCurve      curve;

@@ -19,6 +19,11 @@ Ein Kompressor mit viel visuellem Feedback: Man sieht live, was der Kompressor m
 - Die **rote Linie** zeigt, wie viel dB gerade abgesenkt wird (oben 0 dB, unten -24 dB).
 - Hier sieht man Attack und Release richtig gut: schneller Absturz beim Kick (Attack),
   langsames Zurückkommen danach (Release). Dreh mal am Release-Regler und schau zu.
+- Die Fläche ist eingefärbt: **Blau = Attack** (der Kompressor packt zu, wird zum Ende hin
+  kräftiger) und **Grün = Release** (er lässt los, am Anfang am kräftigsten, dann blasser).
+  Wo die Absenkung gerade gleich bleibt, bleibt die Fläche rot.
+- Die **senkrechte weiße Linie** am Übergang von Blau zu Grün markiert den höchsten Punkt
+  der Gain Reduction bei jedem Schlag.
 
 **3. Kompressorkurve (Mitte)**
 

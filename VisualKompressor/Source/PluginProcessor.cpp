@@ -373,6 +373,9 @@ void VisualKompressorProcessor::processBlock (juce::AudioBuffer<float>& buffer, 
 
         if (++samplesInFrame >= samplesPerFrame)
         {
+            // Attack oder Release? Netto-Aenderung der Absenkung ueber diese Spalte
+            pendingFrame.grChangeDb = reductionDb - frameStartReductionDb;
+            frameStartReductionDb   = reductionDb;
             scopeFifo.push (pendingFrame);   // lock-frei, kein new/malloc
             pendingFrame   = {};
             samplesInFrame = 0;

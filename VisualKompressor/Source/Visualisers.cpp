@@ -56,6 +56,34 @@ void WaveformScope::paint (juce::Graphics& g)
     g.setColour (Colours::grid.brighter (0.3f));
     g.drawHorizontalLine ((int) centreY, area.getX(), area.getRight());
 
+    // --- Attack/Release-Phasen bestimmen --------------------------------------
+    // Pro Spalte: 1 = Attack (Absenkung waechst), 2 = Release (Absenkung sinkt), 0 = ruhig
+    auto phaseOf = [] (const ScopeFrame& f)
+    {
+        constexpr float minChangeDb = 0.02f;   // kleinere Aenderungen = "haelt gerade"
+        if (f.grChangeDb >  minChangeDb) return 1;
+        if (f.grChangeDb < -minChangeDb) return 2;
+        return 0;
+    };
+    auto phaseColour = [] (int phase) { return phase == 1 ? Colours::attack : Colours::release; };
+
+    // Zusammenhaengende Spalten mit gleicher Phase als ein Rechteck zeichnen
+    auto forEachPhaseRun = [&] (auto&& draw)
+    {
+        int runStart = 0, runPhase = phaseOf (history[(size_t) writeIndex]);
+        for (int i = 1; i <= numCols; ++i)
+        {
+            const int phase = i < numCols ? phaseOf (history[(size_t) ((writeIndex + i) % numCols)]) : -1;
+            if (phase != runPhase)
+            {
+                if (runPhase > 0)
+                    draw (runPhase, area.getX() + (float) runStart * colW, area.getX() + (float) i * colW);
+                runStart = i;
+                runPhase = phase;
+            }
+        }
+    };
+
     // --- Wellenformen als gefuellte Flaechen (gespiegelt um die Mitte) ------
     auto buildPath = [&] (bool useOutput)
     {
@@ -110,8 +138,43 @@ void WaveformScope::paint (juce::Graphics& g)
 
         g.setColour (Colours::reduction.withAlpha (0.35f));
         g.fillPath (grFill);
+
+        // Attack-/Release-Abschnitte der GR-Flaeche einfaerben (blau / gruen, als Verlauf)
+        g.saveState();
+        g.reduceClipRegion (grFill);
+        forEachPhaseRun ([&] (int phase, float x1, float x2)
+        {
+            // Farbverlauf: Attack wird zum Ende hin kraeftiger (dort packt er am staerksten zu),
+            // Release ist am Anfang am kraeftigsten und blendet dann aus.
+            const auto strong = phaseColour (phase);
+            const auto faint  = phaseColour (phase).withAlpha (0.12f);
+            const bool isAttack = phase == 1;
+            g.setGradientFill (juce::ColourGradient (isAttack ? faint : strong, x1, 0.0f,
+                                                     isAttack ? strong : faint, x2, 0.0f, false));
+            g.fillRect (juce::Rectangle<float>::leftTopRightBottom (x1, grLane.getY(), x2, grLane.getBottom()));
+        });
+        g.restoreState();
+
         g.setColour (Colours::reduction);
         g.strokePath (grLine, juce::PathStrokeType (1.5f));
+
+        // Am Ende jedes Attacks (= Uebergang Blau -> Gruen) ist die Absenkung am groessten:
+        // dort eine senkrechte Linie, damit man den hoechsten GR-Punkt direkt sieht.
+        forEachPhaseRun ([&] (int phase, float, float x2)
+        {
+            if (phase != 1 || x2 >= area.getRight() - 0.5f)   // nur Attacks, die schon zu Ende sind
+                return;
+
+            // GR-Wert an dieser Stelle: oben kraeftig bis zur Kurve, darunter blass bis zur Skala
+            const int col = juce::jlimit (0, numCols - 1, juce::roundToInt ((x2 - area.getX()) / colW) - 1);
+            const auto& f = history[(size_t) ((writeIndex + col) % numCols)];
+            const float yPeak = grLane.getY() + grLane.getHeight() * juce::jlimit (0.0f, 1.0f, f.gainReductionDb / maxGrDb);
+
+            g.setColour (Colours::text);
+            g.drawLine (x2, grLane.getY(), x2, yPeak, 2.0f);
+            g.setColour (Colours::text.withAlpha (0.25f));
+            g.drawLine (x2, yPeak, x2, grLane.getBottom(), 1.0f);
+        });
 
         // GR-Skala rechts (0 dB oben, 24 dB unten)
         g.setFont (11.0f);
@@ -130,7 +193,7 @@ void WaveformScope::paint (juce::Graphics& g)
     }
 
     // --- Legende ------------------------------------------------------------
-    auto legend = juce::Rectangle<float> (area.getX() + 8.0f, area.getBottom() - 20.0f, 300.0f, 14.0f);
+    auto legend = juce::Rectangle<float> (area.getX() + 8.0f, area.getBottom() - 20.0f, 460.0f, 14.0f);
     auto drawKey = [&] (juce::Colour c, const juce::String& name)
     {
         g.setColour (c);
@@ -143,6 +206,8 @@ void WaveformScope::paint (juce::Graphics& g)
     drawKey (Colours::input,     "Eingang");
     drawKey (Colours::accent,    "Ausgang");
     drawKey (Colours::reduction, "Reduktion");
+    drawKey (Colours::attack,    "Attack");
+    drawKey (Colours::release,   "Release");
 
     g.setColour (Colours::grid.brighter (0.2f));
     g.drawRect (getLocalBounds(), 1);
@@ -292,12 +357,12 @@ void GainReductionMeter::paint (juce::Graphics& g)
 
     auto bar = area.reduced (12.0f, 4.0f);
     g.setColour (Colours::panel);
-    g.fillRoundedRectangle (bar, 3.0f);
+    g.fillRect (bar);
 
     // Gain Reduction waechst von oben nach unten
     const float proportion = juce::jlimit (0.0f, 1.0f, valueDb / maxDb);
     g.setColour (Colours::reduction);
-    g.fillRoundedRectangle (bar.withHeight (bar.getHeight() * proportion), 3.0f);
+    g.fillRect (bar.withHeight (bar.getHeight() * proportion));
 
     // Skala alle 6 dB
     g.setColour (Colours::dimText.withAlpha (0.4f));
