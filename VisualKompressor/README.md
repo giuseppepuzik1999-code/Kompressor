@@ -38,7 +38,17 @@ Ein Kompressor mit viel visuellem Feedback: Man sieht live, was der Kompressor m
   in Aktion. Beim Kick „hinkt“ der Kompressor kurz hinterher (Punkt über der Kurve),
   danach hält er noch etwas fest (Punkt unter der Kurve).
 
-**4. GR-Balken (rechts)** – die aktuelle Gain Reduction als Zahl und Balken.
+**4. Kurven-Editor (rechts unten)** – hier formst du die Attack- (blau) und die Release-Kurve (grün).
+
+- Ins Feld klicken und die Maus **hoch/runter ziehen**: Die Kurve verbiegt sich.
+  **Shift** gedrückt = feiner, **Doppelklick** = zurück auf Standard.
+- **+ (bauchig):** schnell am Anfang, lange sanfte Annäherung am Ende (weich, natürlich).
+- **0 (klassisch):** wie ein normaler Kompressor (Standard, so klang das Plugin bisher).
+- **– (gestreckt):** langsamer Anfang, dann schlagartig (mehr Punch, Transienten kommen durch).
+- Attack/Release-Regler bestimmen weiterhin die Zeit, die Kurve nur die Form.
+  Beide Kurven („Attack Curve“, „Release Curve“) sind in FL Studio automatisierbar.
+
+**5. GR-Balken (rechts)** – die aktuelle Gain Reduction als Zahl und Balken.
 
 > Hinweis zu **Mix**: Die Anzeigen zeigen die Absenkung des Kompressors selbst.
 > Bei Mix unter 100 % wird das trockene Signal dazugemischt, der Ausgang (orange) ist dann
@@ -77,6 +87,7 @@ Tipps:
 | Makeup    | -12 … +24 dB     | Lautstärke nach dem Komprimieren wieder anheben |
 | Mix       | 0 … 100 %        | Dry/Wet für Parallelkompression (100 % = nur komprimiert) |
 | Typ       | Clean … Vintage  | Bauart des Kompressors, siehe oben |
+| Attack-/Release-Kurve | -100 … +100 % | Form der Kurven, im Kurven-Editor ziehen (0 = Standard) |
 
 Alle Regler lassen sich in FL Studio automatisieren und werden mit dem Projekt gespeichert.
 

@@ -41,6 +41,7 @@ public:
 
 private:
     std::vector<ScopeFrame> history;           // Ringpuffer, nur im GUI-Thread benutzt
+    std::vector<int>        phases;            // Attack/Release pro Spalte (beim Zeichnen berechnet)
     int   writeIndex  = 0;
     float thresholdDb = -18.0f;
 };
@@ -83,4 +84,39 @@ struct GainReductionMeter : public juce::Component
 
     float valueDb   = 0.0f;
     static constexpr float maxDb = 24.0f;
+};
+
+//==============================================================================
+// Editor fuer die Form der Attack- und Release-Kurve. Links Attack (blau),
+// rechts Release (gruen). Mit der Maus hoch/runter ziehen = Kurve bauchiger
+// oder gestreckter, Doppelklick = zurueck auf Standard.
+//==============================================================================
+class EnvelopeShapeEditor : public juce::Component
+{
+public:
+    EnvelopeShapeEditor (juce::AudioProcessorValueTreeState& apvts);
+
+    void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+    void mouseDoubleClick (const juce::MouseEvent&) override;
+
+private:
+    struct Side
+    {
+        juce::String name;
+        juce::Colour colour;
+        bool isAttack;
+        float value = 0.0f;                                 // -100 … +100
+        std::unique_ptr<juce::ParameterAttachment> attachment;
+    };
+
+    Side attackSide, releaseSide;
+    Side* dragging = nullptr;
+    float dragStartValue = 0.0f;
+
+    juce::Rectangle<float> sideArea (const Side&) const;
+    Side& sideAt (juce::Point<float>);
+    void paintSide (juce::Graphics&, const Side&);
 };

@@ -55,6 +55,7 @@ private:
     WaveformScope      scope;
     TransferCurve      curve;
     GainReductionMeter grMeter;
+    EnvelopeShapeEditor shapeEditor;
 
     LabeledKnob threshold, ratio, knee, attack, release, makeup, mix;
 

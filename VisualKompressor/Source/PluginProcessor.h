@@ -135,6 +135,37 @@ public:
     static constexpr int numTypes = 6;
     static KompressorCharacter getCharacter (int typeIndex) noexcept;
 
+    // --- Form der Attack-/Release-Kurve ---------------------------------------
+    // Regler "A-Kurve"/"R-Kurve": -100 … +100 %, 0 = klassisch exponentiell (wie bisher).
+    //  > 0: bauchiger  = schnell am Anfang, lange sanfte Annaeherung am Ende
+    //  < 0: gestreckter = langsamer Anfang, packt/laesst am Ende schlagartig
+    // Intern: Exponent n der Gleichung  Geschwindigkeit ~ (Restweg)^n
+    static float shapeExponent (float shapePercent) noexcept
+    {
+        const float v = juce::jlimit (-100.0f, 100.0f, shapePercent) / 100.0f;
+        return v >= 0.0f ? 1.0f + v : 1.0f + 2.0f * v;   // 2 … 1 … -1
+    }
+
+    // Damit der Attack-/Release-Regler bei jeder Form ungefaehr dieselbe Zeit
+    // meint: alle Formen erreichen 90 % des Weges gleichzeitig.
+    static float shapeRateScale (float n) noexcept
+    {
+        const float ln10 = 2.302585f;
+        if (std::abs (n - 1.0f) < 1.0e-3f) return 1.0f;
+        return (1.0f - std::pow (0.1f, 1.0f - n)) / (1.0f - n) / ln10;
+    }
+
+    // Referenz-Abstand (dB), auf den der Restweg normiert wird
+    static constexpr float shapeReferenceDb = 10.0f;
+
+    // Ein Schritt der Huellkurve: welcher Anteil des Restwegs in diesem Sample?
+    // rate = 1 - Koeffizient (wie beim klassischen 1-Pol-Glaetter)
+    static float shapedFraction (float distanceDb, float rate, float n, float rateScale) noexcept
+    {
+        const float q = juce::jmax (1.0e-4f, std::abs (distanceDb) / shapeReferenceDb);
+        return juce::jmin (1.0f, rate * rateScale * std::pow (q, n - 1.0f));
+    }
+
     // Wie breit das Knie bei diesem Typ wirklich ist (Audio UND Kurve nutzen das)
     static float effectiveKneeDb (int typeIndex, float kneeDb) noexcept;
 
@@ -176,6 +207,8 @@ private:
     std::atomic<float>* makeupParam    = nullptr;
     std::atomic<float>* mixParam       = nullptr;
     std::atomic<float>* typeParam      = nullptr;
+    std::atomic<float>* attackShapeParam  = nullptr;
+    std::atomic<float>* releaseShapeParam = nullptr;
 
     // Weiche Uebergaenge, damit Reglerbewegungen nicht knacksen
     juce::SmoothedValue<float> makeupGainSmoothed, mixSmoothed;

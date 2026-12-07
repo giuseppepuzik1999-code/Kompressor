@@ -17,6 +17,8 @@ VisualKompressorProcessor::VisualKompressorProcessor()
     makeupParam    = apvts.getRawParameterValue ("makeup");
     mixParam       = apvts.getRawParameterValue ("mix");
     typeParam      = apvts.getRawParameterValue ("type");
+    attackShapeParam  = apvts.getRawParameterValue ("attackShape");
+    releaseShapeParam = apvts.getRawParameterValue ("releaseShape");
 }
 
 //==============================================================================
@@ -149,6 +151,22 @@ VisualKompressorProcessor::createParameterLayout()
     params.push_back (std::make_unique<AudioParameterChoice> (
         ParameterID { "type", 1 }, "Type", getTypeNames(), 0));
 
+    // Form der Attack- und Release-Kurve (0 = klassisch, wie bisher)
+    auto shapeText = [] (float v, int)
+    {
+        const int i = roundToInt (v);
+        if (i == 0) return String ("0 % (Standard)");
+        return (i > 0 ? "+" : "") + String (i) + " %";
+    };
+    params.push_back (std::make_unique<AudioParameterFloat> (
+        ParameterID { "attackShape", 1 }, "Attack Curve",
+        NormalisableRange<float> (-100.0f, 100.0f, 1.0f), 0.0f,
+        AudioParameterFloatAttributes().withStringFromValueFunction (shapeText)));
+    params.push_back (std::make_unique<AudioParameterFloat> (
+        ParameterID { "releaseShape", 1 }, "Release Curve",
+        NormalisableRange<float> (-100.0f, 100.0f, 1.0f), 0.0f,
+        AudioParameterFloatAttributes().withStringFromValueFunction (shapeText)));
+
     return { params.begin(), params.end() };
 }
 
@@ -267,6 +285,12 @@ void VisualKompressorProcessor::processBlock (juce::AudioBuffer<float>& buffer, 
     const float releaseCoeff     = std::exp (-1.0f / (0.001f * releaseMs     * fs));
     const float slowReleaseCoeff = std::exp (-1.0f / (0.001f * slowReleaseMs * fs));
 
+    // Kurvenform fuer Attack und Release
+    const float attackN       = shapeExponent (attackShapeParam->load());
+    const float releaseN      = shapeExponent (releaseShapeParam->load());
+    const float attackScaleN  = shapeRateScale (attackN);
+    const float releaseScaleN = shapeRateScale (releaseN);
+
     // Tiefpass (Vintage): einfacher 1-Pol-Filter
     const float lowpassCoeff = character.lowpassHz > 0.0f
         ? std::exp (-juce::MathConstants<float>::twoPi * character.lowpassHz / fs) : 0.0f;
@@ -315,9 +339,14 @@ void VisualKompressorProcessor::processBlock (juce::AudioBuffer<float>& buffer, 
         }
 
         // 3) Glaetten: schnell rein (Attack), langsam raus (Release)
-        const float coeff = targetReductionDb > envelopeDb ? attackCoeff : releaseCoeff;
-        const float step  = juce::jmin (1.0f - coeff, coeffLimit);
-        envelopeDb += step * (targetReductionDb - envelopeDb);
+        //    Die Kurvenform bestimmt, wie die Geschwindigkeit vom Restweg abhaengt.
+        const float distance = targetReductionDb - envelopeDb;
+        const bool  attacking = distance > 0.0f;
+        const float fraction = shapedFraction (distance,
+                                               1.0f - (attacking ? attackCoeff : releaseCoeff),
+                                               attacking ? attackN : releaseN,
+                                               attacking ? attackScaleN : releaseScaleN);
+        envelopeDb += juce::jmin (fraction, coeffLimit) * distance;
 
         float reductionDb = envelopeDb;
         if (character.twoStageRelease)

@@ -107,6 +107,7 @@ void LabeledKnob::resized()
 //==============================================================================
 VisualKompressorEditor::VisualKompressorEditor (VisualKompressorProcessor& p)
     : AudioProcessorEditor (&p), processor (p),
+      shapeEditor (p.apvts),
       threshold (p.apvts, "threshold", "Threshold"),
       ratio     (p.apvts, "ratio",     "Ratio"),
       knee      (p.apvts, "knee",      "Knee"),
@@ -119,6 +120,7 @@ VisualKompressorEditor::VisualKompressorEditor (VisualKompressorProcessor& p)
     addAndMakeVisible (scope);
     addAndMakeVisible (curve);
     addAndMakeVisible (grMeter);
+    addAndMakeVisible (shapeEditor);
 
     for (auto* knob : { &threshold, &ratio, &knee, &attack, &release, &makeup, &mix })
         addAndMakeVisible (knob);
@@ -206,6 +208,8 @@ void VisualKompressorEditor::resized()
 
     // Unten: die sieben Regler
     area.removeFromTop (10);
+    shapeEditor.setBounds (area.removeFromRight (290).withTrimmedTop (6).withTrimmedBottom (4));
+    area.removeFromRight (8);
     const int knobWidth = area.getWidth() / 7;
     for (auto* knob : { &threshold, &ratio, &knee, &attack, &release, &makeup, &mix })
         knob->setBounds (area.removeFromLeft (knobWidth).reduced (4));

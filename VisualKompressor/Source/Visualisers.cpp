@@ -4,7 +4,8 @@
 // WaveformScope
 //==============================================================================
 WaveformScope::WaveformScope()
-    : history ((size_t) VisualKompressorProcessor::scopeColumns)   // Speicher einmalig reservieren
+    : history ((size_t) VisualKompressorProcessor::scopeColumns),  // Speicher einmalig reservieren
+      phases  ((size_t) VisualKompressorProcessor::scopeColumns)
 {
     setOpaque (true);
 }
@@ -57,23 +58,38 @@ void WaveformScope::paint (juce::Graphics& g)
     g.drawHorizontalLine ((int) centreY, area.getX(), area.getRight());
 
     // --- Attack/Release-Phasen bestimmen --------------------------------------
-    // Pro Spalte: 1 = Attack (Absenkung waechst), 2 = Release (Absenkung sinkt), 0 = ruhig
-    auto phaseOf = [] (const ScopeFrame& f)
+    // Pro Spalte: 1 = Attack (Absenkung waechst), 2 = Release (Absenkung sinkt), 0 = ruhig.
+    // Ein Release bleibt ein Release, bis ein neuer Attack beginnt oder die Absenkung
+    // fast 0 ist. So wird ein langes, langsames Release-Ende (z. B. mit bauchiger
+    // Release-Kurve) nicht in mehrere Stuecke zerhackt.
     {
         constexpr float minChangeDb = 0.02f;   // kleinere Aenderungen = "haelt gerade"
-        if (f.grChangeDb >  minChangeDb) return 1;
-        if (f.grChangeDb < -minChangeDb) return 2;
-        return 0;
-    };
+        constexpr float silentGrDb  = 0.05f;   // darunter: keine Kompression mehr
+        constexpr float newAttackDb = 0.25f;   // so viel Anstieg pro Spalte = neuer Schlag
+        int state = 0;
+        for (int i = 0; i < numCols; ++i)
+        {
+            const auto& f = history[(size_t) ((writeIndex + i) % numCols)];
+            // Waehrend eines Release zaehlt nur ein deutlicher Anstieg als neuer Attack,
+            // kleine Wackler (Restwelligkeit bei tiefen Toenen) gehoeren noch zum Release.
+            const float attackThreshold = state == 2 ? newAttackDb : minChangeDb;
+            if (f.grChangeDb > attackThreshold)                state = 1;
+            else if (f.grChangeDb < -minChangeDb)              state = 2;
+            else if (state == 2)                               state = 2;   // Release laeuft weiter
+            else if (state == 1)                               state = 0;   // Attack zu Ende, haelt
+            if (f.gainReductionDb < silentGrDb && state == 2)  state = 0;   // Release fertig
+            phases[(size_t) i] = state;
+        }
+    }
     auto phaseColour = [] (int phase) { return phase == 1 ? Colours::attack : Colours::release; };
 
     // Zusammenhaengende Spalten mit gleicher Phase als ein Rechteck zeichnen
     auto forEachPhaseRun = [&] (auto&& draw)
     {
-        int runStart = 0, runPhase = phaseOf (history[(size_t) writeIndex]);
+        int runStart = 0, runPhase = phases[0];
         for (int i = 1; i <= numCols; ++i)
         {
-            const int phase = i < numCols ? phaseOf (history[(size_t) ((writeIndex + i) % numCols)]) : -1;
+            const int phase = i < numCols ? phases[(size_t) i] : -1;
             if (phase != runPhase)
             {
                 if (runPhase > 0)
@@ -374,4 +390,152 @@ void GainReductionMeter::paint (juce::Graphics& g)
 
     g.setColour (Colours::text);
     g.drawText ("-" + juce::String (valueDb, 1), textArea, juce::Justification::centred);
+}
+
+//==============================================================================
+// EnvelopeShapeEditor
+//==============================================================================
+EnvelopeShapeEditor::EnvelopeShapeEditor (juce::AudioProcessorValueTreeState& apvts)
+{
+    attackSide.name  = "Attack-Kurve";  attackSide.colour  = Colours::attack;  attackSide.isAttack  = true;
+    releaseSide.name = "Release-Kurve"; releaseSide.colour = Colours::release; releaseSide.isAttack = false;
+
+    // Verbindung zu den Parametern (inkl. Automation und Rueckgaengig in FL Studio)
+    auto connect = [&] (Side& side, const char* id)
+    {
+        side.attachment = std::make_unique<juce::ParameterAttachment> (
+            *apvts.getParameter (id), [this, &side] (float v) { side.value = v; repaint(); });
+        side.attachment->sendInitialUpdate();
+    };
+    connect (attackSide,  "attackShape");
+    connect (releaseSide, "releaseShape");
+
+    setMouseCursor (juce::MouseCursor::UpDownResizeCursor);
+}
+
+juce::Rectangle<float> EnvelopeShapeEditor::sideArea (const Side& side) const
+{
+    auto area = getLocalBounds().toFloat();
+    return side.isAttack ? area.removeFromLeft (area.getWidth() * 0.5f) : area.withTrimmedLeft (area.getWidth() * 0.5f);
+}
+
+EnvelopeShapeEditor::Side& EnvelopeShapeEditor::sideAt (juce::Point<float> p)
+{
+    return sideArea (attackSide).contains (p) ? attackSide : releaseSide;
+}
+
+void EnvelopeShapeEditor::paint (juce::Graphics& g)
+{
+    g.fillAll (Colours::panel);
+    paintSide (g, attackSide);
+    paintSide (g, releaseSide);
+
+    g.setColour (Colours::grid.brighter (0.2f));
+    g.drawRect (getLocalBounds(), 1);
+    g.drawVerticalLine (getWidth() / 2, 0.0f, (float) getHeight());
+}
+
+void EnvelopeShapeEditor::paintSide (juce::Graphics& g, const Side& side)
+{
+    auto area = sideArea (side).reduced (8.0f, 6.0f);
+
+    // Kopfzeile: Name + Wert
+    auto header = area.removeFromTop (14.0f);
+    g.setFont (juce::FontOptions (11.5f, juce::Font::bold));
+    g.setColour (side.colour);
+    g.drawText (side.name, header, juce::Justification::centredLeft);
+    g.setColour (Colours::dimText);
+    g.setFont (juce::FontOptions (11.0f));
+    const int v = juce::roundToInt (side.value);
+    g.drawText (v == 0 ? juce::String ("0 %") : (v > 0 ? "+" : "") + juce::String (v) + " %",
+                header, juce::Justification::centredRight);
+
+    auto footer = area.removeFromBottom (12.0f);
+    g.drawText (side.value > 0.5f ? "bauchig" : side.value < -0.5f ? "gestreckt" : "klassisch",
+                footer, juce::Justification::centred);
+    area.removeFromTop (4.0f);
+    area.removeFromBottom (2.0f);
+
+    // Raster
+    g.setColour (Colours::grid);
+    for (int i = 1; i < 4; ++i)
+    {
+        g.drawHorizontalLine ((int) (area.getY() + area.getHeight() * (float) i / 4.0f), area.getX(), area.getRight());
+        g.drawVerticalLine   ((int) (area.getX() + area.getWidth()  * (float) i / 4.0f), area.getY(), area.getBottom());
+    }
+
+    // Kurve mit exakt derselben Formel wie im Audio-Teil berechnen:
+    // Bewegung ueber 10 dB, Zeitachse = 1,5x die Zeit bis 90 %.
+    const float n     = VisualKompressorProcessor::shapeExponent (side.value);
+    const float scale = VisualKompressorProcessor::shapeRateScale (n);
+    const float tEnd  = 1.5f * 2.302585f;
+    const int   steps = 600;
+    const float dt    = tEnd / (float) steps;
+
+    auto toPoint = [&] (float t, float progress)   // progress 0 … 1
+    {
+        const float level = side.isAttack ? progress : 1.0f - progress;   // Attack steigt, Release faellt
+        return juce::Point<float> (area.getX() + area.getWidth() * t / tEnd,
+                                   area.getBottom() - area.getHeight() * level);
+    };
+
+    juce::Path curve, fill;
+    float q = 1.0f;   // Restweg (1 = ganz am Anfang)
+    juce::Point<float> handle;
+    for (int i = 0; i <= steps; ++i)
+    {
+        const float t = (float) i * dt;
+        const auto p = toPoint (t, 1.0f - q);
+        if (i == 0) { curve.startNewSubPath (p); fill.startNewSubPath (area.getX(), area.getBottom()); }
+        curve.lineTo (p);
+        fill.lineTo (p);
+        if (i == steps / 3) handle = p;   // Griff bei der Haelfte der 90-%-Zeit
+
+        // ein Zeitschritt: dq = -scale * q^n * dt  (dieselbe Gleichung wie im Audio-Teil)
+        q = juce::jmax (0.0f, q - dt * scale * std::pow (juce::jmax (q, 1.0e-4f), n));
+    }
+    fill.lineTo (area.getRight(), area.getBottom());
+    fill.closeSubPath();
+
+    g.setGradientFill (juce::ColourGradient (side.colour.withAlpha (0.45f), area.getX(), area.getY(),
+                                             side.colour.withAlpha (0.05f), area.getX(), area.getBottom(), false));
+    g.fillPath (fill);
+    g.setColour (side.colour);
+    g.strokePath (curve, juce::PathStrokeType (2.0f));
+
+    // Griff
+    const auto knob = juce::Rectangle<float> (9.0f, 9.0f).withCentre (handle);
+    g.setColour (Colours::text);
+    g.fillRect (knob);
+    g.setColour (side.colour);
+    g.drawRect (knob, 1.5f);
+}
+
+void EnvelopeShapeEditor::mouseDown (const juce::MouseEvent& e)
+{
+    dragging = &sideAt (e.position);
+    dragStartValue = dragging->value;
+    dragging->attachment->beginGesture();
+}
+
+void EnvelopeShapeEditor::mouseDrag (const juce::MouseEvent& e)
+{
+    if (dragging == nullptr) return;
+    // 1 Pixel nach oben = +1 %  (mit Shift feiner)
+    const float sensitivity = e.mods.isShiftDown() ? 0.2f : 1.0f;
+    const float newValue = juce::jlimit (-100.0f, 100.0f,
+                                         dragStartValue - (float) e.getDistanceFromDragStartY() * sensitivity);
+    dragging->attachment->setValueAsPartOfGesture (std::round (newValue));
+}
+
+void EnvelopeShapeEditor::mouseUp (const juce::MouseEvent&)
+{
+    if (dragging != nullptr)
+        dragging->attachment->endGesture();
+    dragging = nullptr;
+}
+
+void EnvelopeShapeEditor::mouseDoubleClick (const juce::MouseEvent& e)
+{
+    sideAt (e.position).attachment->setValueAsCompleteGesture (0.0f);   // zurueck auf Standard
 }
