@@ -255,6 +255,7 @@ void VisualKompressorProcessor::resetCharacterState() noexcept
 {
     slowEnvelopeDb  = 0.0f;
     protectSamplesLeft = 0;
+    hitActive          = false;
     samplesSinceHit    = 0;
     hitCapDb           = 0.0f;
     rmsState        = 0.0f;
@@ -385,48 +386,46 @@ void VisualKompressorProcessor::processBlock (juce::AudioBuffer<float>& buffer, 
 
         // 3) Glaetten: schnell rein (Attack), langsam raus (Release)
         //    Die Kurvenform bestimmt, wie die Geschwindigkeit vom Restweg abhaengt.
-        // Protect: Ab dem Schlag (gelbe Linie) laeuft die Protect-Zeit. In dieser Zeit
-        //  - darf der Kompressor den ERSTEN Schlag noch fertig anpacken, bis dieser
-        //    abklingt, und nur bis zu dem Pegel, den er in den ersten 15 ms hatte,
+        // Schlag-Erkennung (gelbe Linie) + Protect.
+        //  Ein Schlag wird erkannt, wenn der Kompressor ploetzlich deutlich mehr Absenkung
+        //  will. Solange dieser Schlag laeuft UND solange die Protect-Zeit laeuft, wird
+        //  KEIN neuer Schlag erkannt. In der Protect-Zeit
+        //  - darf der Kompressor den ersten Schlag noch fertig anpacken (bis er abklingt,
+        //    hoechstens 15 ms + Attack-Zeit, nur bis zu dessen eigenem Pegel),
         //  - danach kann kein neuer Attack beginnen: weitere Schlaege rutschen durch.
         //  Loslassen (Release) ist immer erlaubt.
         bool lockedNow = false, hitNow = false;
-        if (protectSamples > 0)
+        if (! hitActive && protectSamplesLeft <= 0 && targetReductionDb > envelopeDb + hitThresholdDb)
         {
-            if (protectSamplesLeft <= 0 && targetReductionDb > envelopeDb + hitThresholdDb)
-            {
-                // neuer Schlag erkannt
-                hitNow             = true;
-                protectSamplesLeft = protectSamples;
-                samplesSinceHit    = 0;
-                samplesBelow       = 0;
-                firstHitDone       = false;
-                hitCapDb           = targetReductionDb;
-            }
-
-            if (protectSamplesLeft > 0)
-            {
-                --protectSamplesLeft;
-                ++samplesSinceHit;
-                lockedNow = true;
-
-                if (samplesSinceHit <= hitCaptureSamples)
-                    hitCapDb = std::max (hitCapDb, targetReductionDb);   // Pegel des ersten Schlags merken
-
-                // Ist der erste Schlag vorbei? Dann will der Kompressor laenger als 10 ms
-                // am Stueck weniger Absenkung (der Schlag ist abgeklungen).
-                samplesBelow = targetReductionDb < envelopeDb ? samplesBelow + 1 : 0;
-                if (samplesSinceHit > hitCaptureSamples && samplesBelow > hitSettleSamples)
-                    firstHitDone = true;
-
-                targetReductionDb = std::min (targetReductionDb, hitCapDb);
-                if (firstHitDone || samplesSinceHit > hitRiseSamples)
-                    targetReductionDb = std::min (targetReductionDb, envelopeDb);   // kein neuer Attack mehr
-            }
+            hitNow             = true;     // neuer Schlag erkannt
+            hitActive          = true;
+            samplesSinceHit    = 0;
+            samplesBelow       = 0;
+            hitCapDb           = targetReductionDb;
+            protectSamplesLeft = protectSamples;   // 0 = Protect aus
         }
-        else
+
+        if (hitActive)
         {
-            protectSamplesLeft = 0;
+            ++samplesSinceHit;
+            if (samplesSinceHit <= hitCaptureSamples)
+                hitCapDb = std::max (hitCapDb, targetReductionDb);   // Pegel des ersten Schlags merken
+
+            // Ist der Schlag vorbei? Dann will der Kompressor laenger als 10 ms am Stueck
+            // weniger Absenkung (der Schlag ist abgeklungen).
+            samplesBelow = targetReductionDb < envelopeDb ? samplesBelow + 1 : 0;
+            if (samplesSinceHit > hitCaptureSamples && samplesBelow > hitSettleSamples)
+                hitActive = false;
+        }
+
+        if (protectSamplesLeft > 0)
+        {
+            --protectSamplesLeft;
+            lockedNow = true;
+
+            targetReductionDb = std::min (targetReductionDb, hitCapDb);
+            if (! hitActive || samplesSinceHit > hitRiseSamples)
+                targetReductionDb = std::min (targetReductionDb, envelopeDb);   // kein neuer Attack mehr
         }
 
         const float distance = targetReductionDb - envelopeDb;

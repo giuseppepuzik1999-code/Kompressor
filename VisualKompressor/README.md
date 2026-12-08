@@ -20,10 +20,10 @@ Ein Kompressor mit viel visuellem Feedback: Man sieht live, was der Kompressor m
 - Hier sieht man Attack und Release richtig gut: schneller Absturz beim Kick (Attack),
   langsames Zurückkommen danach (Release). Dreh mal am Release-Regler und schau zu.
 - Die rote Linie ist dick, die Fläche darüber ist eingefärbt:
-  - **Gelbe Linie mit Dreieck** = hier wurde ein **Schlag** erkannt (der Attack beginnt).
-  - **Blau = Attack** (der Kompressor packt zu).
+  - **Gelbe Linie mit Dreieck** = hier hat der Audio-Teil einen **Schlag** erkannt. Während der Protect-Zeit wird kein neuer Schlag erkannt.
+  - **Blau = Attack** (der Kompressor packt zu, die Kurve steigt bis zum Gipfel).
   - **Schwarze Linie** = **Peak**, der höchste Punkt der Gain Reduction bei jedem Schlag.
-  - **Grün = Release** (er lässt los). Ein Release bleibt grün, bis der nächste Schlag kommt.
+  - **Grün = Release** (er lässt los). Vom Gipfel bis zum nächsten Tal ist es grün. Das klappt auch bei sehr langen Attack- und Release-Zeiten.
   - **Pinke Schraffur** (über allem) = **Protect/Hold**-Zeit ab dem Schlag (siehe Regler „Protect“).
   - Wo die Absenkung gerade gleich bleibt, bleibt die Fläche rot.
 - **Legende anklicken:** Attack, Release, Protect/Hold, Peak und Schlag lassen sich per Klick

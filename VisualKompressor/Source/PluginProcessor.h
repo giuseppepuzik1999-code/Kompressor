@@ -226,7 +226,7 @@ private:
     int    hitRiseSamples     = 0;
     int    hitSettleSamples   = 0;
     int    samplesBelow       = 0;
-    bool   firstHitDone       = false;
+    bool   hitActive          = false;   // der zuletzt erkannte Schlag laeuft noch
     float  hitCapDb           = 0.0f;
 
     // Pro Kanal: DC-Filter nach der Saettigung und Tiefpass fuer Vintage

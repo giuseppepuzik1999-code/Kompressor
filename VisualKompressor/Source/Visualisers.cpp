@@ -110,28 +110,62 @@ void WaveformScope::paint (juce::Graphics& g)
     g.drawHorizontalLine ((int) centreY, area.getX(), area.getRight());
 
     // --- Attack/Release-Phasen bestimmen --------------------------------------
-    // Pro Spalte: 1 = Attack (Absenkung waechst), 2 = Release (Absenkung sinkt), 0 = ruhig.
-    // Ein Release bleibt ein Release, bis ein neuer Attack beginnt oder die Absenkung
-    // fast 0 ist. So wird ein langes, langsames Release-Ende (z. B. mit bauchiger
-    // Release-Kurve) nicht in mehrere Stuecke zerhackt.
+    // Pro Spalte: 1 = Attack (Absenkung waechst), 2 = Release (Absenkung sinkt), 0 = keine.
+    // Die GR-Kurve wird in Anstiege und Abfaelle zerlegt (Wendepunkte mit Hysterese):
+    // Vom Tal bis zum Gipfel = Attack, vom Gipfel bis zum naechsten Tal = Release.
+    // Das klappt unabhaengig davon, wie schnell oder langsam Attack und Release sind
+    // (frueher zaehlte die Aenderung pro Spalte, die bei langen Zeiten zu klein war).
+    // Kleine Wackler (Restwelligkeit bei tiefen Toenen) unter der Hysterese zaehlen nicht.
     {
-        constexpr float minChangeDb = 0.02f;   // kleinere Aenderungen = "haelt gerade"
-        constexpr float silentGrDb  = 0.05f;   // darunter: keine Kompression mehr
-        constexpr float newAttackDb = 0.25f;   // so viel Anstieg pro Spalte = neuer Schlag
-        int state = 0;
+        constexpr float silentGrDb = 0.05f;   // darunter: keine Kompression mehr
+        auto grAt = [&] (int i) { return history[(size_t) ((writeIndex + i) % numCols)].gainReductionDb; };
+        auto hysteresis = [] (float extremeDb) { return 0.2f + 0.08f * extremeDb; };
+        auto fill = [&] (int from, int to, int phase)
+        {
+            for (int k = juce::jmax (0, from); k <= juce::jmin (numCols - 1, to); ++k)
+                phases[(size_t) k] = phase;
+        };
+
+        int dir = 0, segStart = 0, extIdx = 0, minIdx = 0, maxIdx = 0;
+        float extDb = grAt (0), minDb0 = extDb, maxDb0 = extDb;
         for (int i = 0; i < numCols; ++i)
         {
-            const auto& f = history[(size_t) ((writeIndex + i) % numCols)];
-            // Waehrend eines Release zaehlt nur ein deutlicher Anstieg als neuer Attack,
-            // kleine Wackler (Restwelligkeit bei tiefen Toenen) gehoeren noch zum Release.
-            const float attackThreshold = state == 2 ? newAttackDb : minChangeDb;
-            if (f.grChangeDb > attackThreshold)                state = 1;
-            else if (f.grChangeDb < -minChangeDb)              state = 2;
-            else if (state == 2)                               state = 2;   // Release laeuft weiter
-            else if (state == 1)                               state = 0;   // Attack zu Ende, haelt
-            if (f.gainReductionDb < silentGrDb && state == 2)  state = 0;   // Release fertig
-            phases[(size_t) i] = state;
+            const float g = grAt (i);
+            if (dir == 0)
+            {
+                if (g < minDb0) { minDb0 = g; minIdx = i; }
+                if (g > maxDb0) { maxDb0 = g; maxIdx = i; }
+                if (g > minDb0 + hysteresis (minDb0))      { fill (0, minIdx, 0); dir = 1;  segStart = minIdx; extIdx = i; extDb = g; }
+                else if (g < maxDb0 - hysteresis (maxDb0)) { fill (0, maxIdx, 0); dir = -1; segStart = maxIdx; extIdx = i; extDb = g; }
+            }
+            else if (dir > 0)
+            {
+                if (g >= extDb) { extDb = g; extIdx = i; }
+                else if (g < extDb - hysteresis (extDb))
+                {   // Gipfel bestaetigt: bis dahin Attack, ab jetzt Release
+                    fill (segStart, extIdx - 1, 1);
+                    segStart = extIdx; dir = -1; extIdx = i; extDb = g;
+                }
+            }
+            else
+            {
+                if (g <= extDb) { extDb = g; extIdx = i; }
+                else if (g > extDb + hysteresis (extDb))
+                {   // Tal bestaetigt: bis dahin Release, ab jetzt Attack
+                    fill (segStart, extIdx - 1, 2);
+                    segStart = extIdx; dir = 1; extIdx = i; extDb = g;
+                }
+            }
         }
+        // Letzter, noch laufender Abschnitt
+        if (dir == 0)      fill (0, numCols - 1, 0);
+        else if (dir > 0)  { fill (segStart, extIdx, 1); fill (extIdx + 1, numCols - 1, 0); }
+        else               fill (segStart, numCols - 1, 2);
+
+        // Ohne Absenkung keine Farbe
+        for (int i = 0; i < numCols; ++i)
+            if (grAt (i) < silentGrDb)
+                phases[(size_t) i] = 0;
     }
     auto phaseColour = [] (int phase) { return phase == 1 ? Colours::attack : Colours::release; };
 
@@ -239,18 +273,20 @@ void WaveformScope::paint (juce::Graphics& g)
         g.setColour (Colours::reduction);
         g.strokePath (grLine, juce::PathStrokeType (3.0f, juce::PathStrokeType::mitered, juce::PathStrokeType::square));
 
-        // Gelbe Markierung: hier wurde ein Schlag erkannt (= Beginn des Attacks)
+        // Gelbe Markierung: hier hat der Audio-Teil einen Schlag erkannt.
+        // (Waehrend Protect laeuft, wird kein neuer Schlag erkannt.)
         if (isLayerVisible (layerHit))
-        forEachPhaseRun ([&] (int phase, float x1, float)
-        {
-            if (phase != 1 || x1 <= area.getX() + 0.5f)   // nur Attacks, deren Anfang im Bild ist
-                return;
-            g.setColour (Colours::hit);
-            g.drawLine (x1, grLane.getY(), x1, grLane.getBottom(), 1.5f);
-            juce::Path marker;   // kleines Dreieck oben
-            marker.addTriangle (x1 - 5.0f, grLane.getY(), x1 + 5.0f, grLane.getY(), x1, grLane.getY() + 7.0f);
-            g.fillPath (marker);
-        });
+            for (int i = 1; i < numCols; ++i)
+            {
+                if (! history[(size_t) ((writeIndex + i) % numCols)].hitTrigger)
+                    continue;
+                const float x = area.getX() + (float) i * colW;
+                g.setColour (Colours::hit);
+                g.drawLine (x, grLane.getY(), x, grLane.getBottom(), 1.5f);
+                juce::Path marker;   // kleines Dreieck oben
+                marker.addTriangle (x - 5.0f, grLane.getY(), x + 5.0f, grLane.getY(), x, grLane.getY() + 7.0f);
+                g.fillPath (marker);
+            }
 
         // Am Ende jedes Attacks (= Uebergang Blau -> Gruen) ist die Absenkung am groessten:
         // dort eine senkrechte (schwarze) Linie, damit man den hoechsten GR-Punkt direkt sieht.
