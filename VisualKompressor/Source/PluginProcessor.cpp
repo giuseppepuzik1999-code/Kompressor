@@ -205,6 +205,8 @@ void VisualKompressorProcessor::prepareToPlay (double newSampleRate, int)
     const float fs = (float) sampleRate;
     dcCoeff         = 1.0f - juce::MathConstants<float>::twoPi * 5.0f / fs;   // DC-Filter bei 5 Hz
     rmsCoeff        = std::exp (-1.0f / (0.010f * fs));                       // RMS-Fenster ~10 ms
+    detectorHoldSamples = (int) (0.010f * fs);                                // Spitzenwert 10 ms halten
+    detectorDecayCoeff  = std::exp (-1.0f / (0.002f * fs));                   // danach in ~2 ms abfallen
     slowAttackCoeff = std::exp (-1.0f / (0.300f * fs));                       // Opto "laedt" in ~300 ms
     resetCharacterState();
 
@@ -255,8 +257,16 @@ void VisualKompressorProcessor::resetCharacterState() noexcept
 {
     slowEnvelopeDb  = 0.0f;
     protectSamplesLeft = 0;
-    hitActive          = false;
-    samplesSinceHit    = 0;
+    grRising           = false;
+    shapeRefDb         = 0.0f;
+    envAttacking       = false;
+    detectorHeld       = 0.0f;
+    detectorHoldLeft   = 0;
+    feedbackHeld       = 0.0f;
+    feedbackHoldLeft   = 0;
+    grHold.fill (0.0f);
+    grExtremeDb        = 0.0f;
+    samplesSinceHit    = 1 << 30;
     hitCapDb           = 0.0f;
     rmsState        = 0.0f;
     feedbackLevelDb = -120.0f;
@@ -272,6 +282,21 @@ static inline float saturate (float x, float drive, float bias) noexcept
 {
     const float t = std::tanh (drive * bias);
     return (std::tanh (drive * (x + bias)) - t) / (drive * (1.0f - t * t));
+}
+
+// Spitzenwert-Halter: steigt sofort, haelt holdSamples lang, faellt dann schnell ab.
+float VisualKompressorProcessor::holdPeak (float x, float& held, int& holdLeft) const noexcept
+{
+    if (x >= held)
+    {
+        held = x;
+        holdLeft = detectorHoldSamples;
+    }
+    else if (holdLeft > 0)
+        --holdLeft;
+    else
+        held = std::max (x, held * detectorDecayCoeff);
+    return held;
 }
 
 void VisualKompressorProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
@@ -328,7 +353,6 @@ void VisualKompressorProcessor::processBlock (juce::AudioBuffer<float>& buffer, 
 
     protectSamples    = (int) (protectMs * 0.001f * fs);
     hitCaptureSamples = (int) (0.015f * fs);
-    hitSettleSamples  = (int) (0.010f * fs);
     hitRiseSamples    = hitCaptureSamples + (int) (attackMs * 0.001f * fs);   // erster Schlag: max. 15 ms + Attack-Zeit
 
     // Kurvenform fuer Attack und Release
@@ -348,7 +372,12 @@ void VisualKompressorProcessor::processBlock (juce::AudioBuffer<float>& buffer, 
         for (int ch = 0; ch < numChannels; ++ch)
             peak = std::max (peak, std::abs (buffer.getReadPointer (ch)[i]));
 
-        const float inputDb = juce::Decibels::gainToDecibels (peak, -120.0f);
+        // Spitzenwert halten: Ein Ton schwingt ja staendig durch null. Ohne Halten wuerde der
+        // Kompressor nur in den Wellenspitzen zupacken und dazwischen schon wieder loslassen.
+        // Dann haengt die echte Attack-Zeit von Tonhoehe und Pegel ab (tiefe Toene/leise =
+        // traeger). Gehalten wird 10 ms (reicht fuer Toene ab ~50 Hz), danach faellt der Wert
+        // schnell auf den aktuellen Pegel.
+        const float inputDb = juce::Decibels::gainToDecibels (holdPeak (peak, detectorHeld, detectorHoldLeft), -120.0f);
 
         // 2) Gewuenschte Reduktion bestimmen
         float targetReductionDb = 0.0f;
@@ -386,37 +415,17 @@ void VisualKompressorProcessor::processBlock (juce::AudioBuffer<float>& buffer, 
 
         // 3) Glaetten: schnell rein (Attack), langsam raus (Release)
         //    Die Kurvenform bestimmt, wie die Geschwindigkeit vom Restweg abhaengt.
-        // Schlag-Erkennung (gelbe Linie) + Protect.
-        //  Ein Schlag wird erkannt, wenn der Kompressor ploetzlich deutlich mehr Absenkung
-        //  will. Solange dieser Schlag laeuft UND solange die Protect-Zeit laeuft, wird
-        //  KEIN neuer Schlag erkannt. In der Protect-Zeit
-        //  - darf der Kompressor den ersten Schlag noch fertig anpacken (bis er abklingt,
-        //    hoechstens 15 ms + Attack-Zeit, nur bis zu dessen eigenem Pegel),
+        // Protect (Sperrzeit ab dem erkannten Schlag, Erkennung siehe unten bei der Anzeige).
+        //  In der Protect-Zeit
+        //  - darf der Kompressor den ersten Schlag noch fertig anpacken (hoechstens
+        //    15 ms + Attack-Zeit, nur bis zu dessen eigenem Pegel),
         //  - danach kann kein neuer Attack beginnen: weitere Schlaege rutschen durch.
         //  Loslassen (Release) ist immer erlaubt.
-        bool lockedNow = false, hitNow = false;
-        if (! hitActive && protectSamplesLeft <= 0 && targetReductionDb > envelopeDb + hitThresholdDb)
-        {
-            hitNow             = true;     // neuer Schlag erkannt
-            hitActive          = true;
-            samplesSinceHit    = 0;
-            samplesBelow       = 0;
-            hitCapDb           = targetReductionDb;
-            protectSamplesLeft = protectSamples;   // 0 = Protect aus
-        }
-
-        if (hitActive)
-        {
+        bool lockedNow = false;
+        if (samplesSinceHit < (1 << 30))
             ++samplesSinceHit;
-            if (samplesSinceHit <= hitCaptureSamples)
-                hitCapDb = std::max (hitCapDb, targetReductionDb);   // Pegel des ersten Schlags merken
-
-            // Ist der Schlag vorbei? Dann will der Kompressor laenger als 10 ms am Stueck
-            // weniger Absenkung (der Schlag ist abgeklungen).
-            samplesBelow = targetReductionDb < envelopeDb ? samplesBelow + 1 : 0;
-            if (samplesSinceHit > hitCaptureSamples && samplesBelow > hitSettleSamples)
-                hitActive = false;
-        }
+        if (samplesSinceHit <= hitCaptureSamples)
+            hitCapDb = std::max (hitCapDb, targetReductionDb);   // Pegel des ersten Schlags merken
 
         if (protectSamplesLeft > 0)
         {
@@ -424,13 +433,20 @@ void VisualKompressorProcessor::processBlock (juce::AudioBuffer<float>& buffer, 
             lockedNow = true;
 
             targetReductionDb = std::min (targetReductionDb, hitCapDb);
-            if (! hitActive || samplesSinceHit > hitRiseSamples)
+            if (samplesSinceHit > hitRiseSamples)
                 targetReductionDb = std::min (targetReductionDb, envelopeDb);   // kein neuer Attack mehr
         }
 
         const float distance = targetReductionDb - envelopeDb;
         const bool  attacking = distance > 0.0f;
-        const float fraction = shapedFraction (distance,
+        // Weg zu Beginn dieser Bewegung merken (fuer die Kurvenform)
+        if (attacking != envAttacking && std::abs (distance) > 1.0e-3f)
+        {
+            envAttacking = attacking;
+            shapeRefDb   = std::abs (distance);
+        }
+        shapeRefDb = std::max (shapeRefDb, std::abs (distance));
+        const float fraction = shapedFraction (distance, shapeRefDb,
                                                1.0f - (attacking ? attackCoeff : releaseCoeff),
                                                attacking ? attackN : releaseN,
                                                attacking ? attackScaleN : releaseScaleN);
@@ -481,17 +497,58 @@ void VisualKompressorProcessor::processBlock (juce::AudioBuffer<float>& buffer, 
             outPeak = std::max (outPeak, std::abs (data[i]));
         }
 
-        feedbackLevelDb = juce::Decibels::gainToDecibels (compressedPeak, -120.0f);
+        feedbackLevelDb = juce::Decibels::gainToDecibels (holdPeak (compressedPeak, feedbackHeld, feedbackHoldLeft), -120.0f);
 
         // 5) Fuer die Anzeige sammeln: pro Spalte Spitzenwerte + groesste Reduktion
         pendingFrame.inputPeak       = std::max (pendingFrame.inputPeak, peak);
         pendingFrame.outputPeak      = std::max (pendingFrame.outputPeak, outPeak);
         pendingFrame.gainReductionDb = std::max (pendingFrame.gainReductionDb, reductionDb);
-        pendingFrame.hitTrigger      = pendingFrame.hitTrigger || hitNow;
         pendingFrame.protectActive   = pendingFrame.protectActive || lockedNow;
 
         if (++samplesInFrame >= samplesPerFrame)
         {
+            // Schlag-Erkennung (gelbe Linie) und Attack/Release-Wendepunkte fuer die Anzeige
+            // (blau/gruen), beides aus derselben Rechnung. Die GR-Kurve (lautester Wert pro Spalte) wird in Anstiege und
+            // Abfaelle zerlegt. Steigt sie nach einem Tal um mehr als die Hysterese, beginnt
+            // ein neuer Attack = ein Schlag. Waehrend Protect laeuft, zaehlt kein neuer Schlag.
+            {
+                // Hoechster Wert der letzten ~27 ms: so zaehlt das Wackeln der GR bei tiefen
+                // Toenen und sehr kurzem Release (der Kompressor folgt dann jeder Schwingung)
+                // nicht als neuer Schlag.
+                grHold[(size_t) grHoldPos] = pendingFrame.gainReductionDb;
+                grHoldPos = (grHoldPos + 1) % (int) grHold.size();
+                const float g = *std::max_element (grHold.begin(), grHold.end());
+                if (grRising)
+                {
+                    if (grProgress (g, grStallRefDb)) { grStallRefDb = g; grStallCount = 0; }
+                    else                              ++grStallCount;
+
+                    if (g >= grExtremeDb)                                  grExtremeDb = g;
+                    else if (g < grExtremeDb - turnHysteresisDb (grExtremeDb)) { grRising = false; grExtremeDb = g; pendingFrame.grTurn = -1; }
+
+                    if (grRising && grStallCount >= grStallColumns)       { grRising = false; grExtremeDb = g; pendingFrame.grTurn = -1; }   // Plateau
+                }
+                else
+                {
+                    if (g <= grExtremeDb)                                  grExtremeDb = g;
+                    else if (g > grExtremeDb + turnHysteresisDb (grExtremeDb))
+                    {
+                        grRising = true;
+                        grExtremeDb = g;
+                        pendingFrame.grTurn = 1;
+                        grStallRefDb = g;
+                        grStallCount = 0;
+                        if (protectSamplesLeft <= 0)
+                        {
+                            pendingFrame.hitTrigger = true;
+                            samplesSinceHit    = 0;
+                            hitCapDb           = targetReductionDb;
+                            protectSamplesLeft = protectSamples;   // 0 = Protect aus
+                        }
+                    }
+                }
+            }
+
             // Attack oder Release? Netto-Aenderung der Absenkung ueber diese Spalte
             pendingFrame.grChangeDb = reductionDb - frameStartReductionDb;
             frameStartReductionDb   = reductionDb;

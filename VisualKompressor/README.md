@@ -25,7 +25,8 @@ Ein Kompressor mit viel visuellem Feedback: Man sieht live, was der Kompressor m
   - **Schwarze Linie** = **Peak**, der höchste Punkt der Gain Reduction bei jedem Schlag.
   - **Grün = Release** (er lässt los). Vom Gipfel bis zum nächsten Tal ist es grün. Das klappt auch bei sehr langen Attack- und Release-Zeiten.
   - **Pinke Schraffur** (über allem) = **Protect/Hold**-Zeit ab dem Schlag (siehe Regler „Protect“).
-  - Wo die Absenkung gerade gleich bleibt, bleibt die Fläche rot.
+  - Wo die Absenkung gerade gleich bleibt (z. B. Dauerton), bleibt die Fläche rot.
+  - Gelbe Linie und blaue Farbe kommen aus derselben Rechnung im Audio-Teil: jeder Attack hat seine gelbe Linie (außer in der Protect-Zeit).
 - **Legende anklicken:** Attack, Release, Protect/Hold, Peak und Schlag lassen sich per Klick
   ein- und ausblenden (ausgeblendet = gedimmt + durchgestrichen). Die Auswahl wird mit dem
   Projekt gespeichert. Eingang, Ausgang und Reduktion sind immer an.

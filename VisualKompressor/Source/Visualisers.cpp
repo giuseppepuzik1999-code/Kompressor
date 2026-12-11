@@ -110,57 +110,74 @@ void WaveformScope::paint (juce::Graphics& g)
     g.drawHorizontalLine ((int) centreY, area.getX(), area.getRight());
 
     // --- Attack/Release-Phasen bestimmen --------------------------------------
-    // Pro Spalte: 1 = Attack (Absenkung waechst), 2 = Release (Absenkung sinkt), 0 = keine.
-    // Die GR-Kurve wird in Anstiege und Abfaelle zerlegt (Wendepunkte mit Hysterese):
-    // Vom Tal bis zum Gipfel = Attack, vom Gipfel bis zum naechsten Tal = Release.
-    // Das klappt unabhaengig davon, wie schnell oder langsam Attack und Release sind
-    // (frueher zaehlte die Aenderung pro Spalte, die bei langen Zeiten zu klein war).
-    // Kleine Wackler (Restwelligkeit bei tiefen Toenen) unter der Hysterese zaehlen nicht.
+    // Pro Spalte: 1 = Attack (Absenkung waechst), 2 = Release (Absenkung sinkt), 0 = keine/haelt.
+    // Der Audio-Teil meldet die Wendepunkte der GR-Kurve (grTurn, mit Hysterese, siehe
+    // processBlock): +1 = sie steigt wieder (ein Attack hat am Tal davor begonnen; ausserhalb
+    // von Protect ist das auch der Schlag = gelbe Linie), -1 = der Attack ist vorbei (Gipfel
+    // oder Plateau davor). Vom Tal bis zum Gipfel = Attack, vom Gipfel bis zum Tal = Release.
+    // So passen Farben und gelbe Linie immer zusammen, egal wie lang Attack und Release sind.
     {
         constexpr float silentGrDb = 0.05f;   // darunter: keine Kompression mehr
         auto grAt = [&] (int i) { return history[(size_t) ((writeIndex + i) % numCols)].gainReductionDb; };
-        auto hysteresis = [] (float extremeDb) { return 0.2f + 0.08f * extremeDb; };
-        auto fill = [&] (int from, int to, int phase)
+        auto tolAt = [] (float db) { return 0.3f * VisualKompressorProcessor::turnHysteresisDb (db); };
+
+        auto extremeIn = [&] (int from, int to, bool wantMax)
         {
-            for (int k = juce::jmax (0, from); k <= juce::jmin (numCols - 1, to); ++k)
+            int best = from;
+            for (int k = from; k <= to; ++k)
+                if (wantMax ? grAt (k) > grAt (best) : grAt (k) < grAt (best))
+                    best = k;
+            return best;
+        };
+
+        // Von "from" (Tal/Gipfel) bis "to" (Gipfel/Tal) faerben, aber nur dort, wo die Kurve
+        // sich wirklich bewegt: flache Stuecke am Anfang und Ende bleiben ohne Farbe.
+        auto fillSegment = [&] (int from, int to, int phase)
+        {
+            if (to <= from)
+                return;
+            const bool rising = phase == 1;
+            const float startDb = grAt (from), endDb = grAt (to);
+            int end = to;
+            for (int k = from; k <= to; ++k)
+                if (rising ? grAt (k) >= endDb - tolAt (endDb) : grAt (k) <= endDb + tolAt (endDb)) { end = k; break; }
+            int start = from;
+            for (int k = from; k <= end; ++k)
+                if (rising ? grAt (k) <= startDb + tolAt (startDb) : grAt (k) >= startDb - tolAt (startDb)) start = k;
+            for (int k = start; k <= end; ++k)
                 phases[(size_t) k] = phase;
         };
 
-        int dir = 0, segStart = 0, extIdx = 0, minIdx = 0, maxIdx = 0;
-        float extDb = grAt (0), minDb0 = extDb, maxDb0 = extDb;
+        std::fill (phases.begin(), phases.end(), 0);
+        int segStart = 0, lastTurn = 0, lastTurnIdx = 0;
         for (int i = 0; i < numCols; ++i)
         {
-            const float g = grAt (i);
-            if (dir == 0)
-            {
-                if (g < minDb0) { minDb0 = g; minIdx = i; }
-                if (g > maxDb0) { maxDb0 = g; maxIdx = i; }
-                if (g > minDb0 + hysteresis (minDb0))      { fill (0, minIdx, 0); dir = 1;  segStart = minIdx; extIdx = i; extDb = g; }
-                else if (g < maxDb0 - hysteresis (maxDb0)) { fill (0, maxIdx, 0); dir = -1; segStart = maxIdx; extIdx = i; extDb = g; }
-            }
-            else if (dir > 0)
-            {
-                if (g >= extDb) { extDb = g; extIdx = i; }
-                else if (g < extDb - hysteresis (extDb))
-                {   // Gipfel bestaetigt: bis dahin Attack, ab jetzt Release
-                    fill (segStart, extIdx - 1, 1);
-                    segStart = extIdx; dir = -1; extIdx = i; extDb = g;
-                }
+            const int turn = history[(size_t) ((writeIndex + i) % numCols)].grTurn;
+            if (turn == 0)
+                continue;
+            if (turn > 0)
+            {   // Fuss des Anstiegs: von hier aus zurueck, solange es weiter bergab geht.
+                // Bis dahin Release (bzw. Halten), ab da Attack.
+                int valley = i;
+                while (valley > lastTurnIdx && grAt (valley - 1) < grAt (valley))
+                    --valley;
+                if (lastTurn <= 0)
+                    fillSegment (segStart, valley, 2);
+                segStart = valley;
             }
             else
-            {
-                if (g <= extDb) { extDb = g; extIdx = i; }
-                else if (g > extDb + hysteresis (extDb))
-                {   // Tal bestaetigt: bis dahin Release, ab jetzt Attack
-                    fill (segStart, extIdx - 1, 2);
-                    segStart = extIdx; dir = 1; extIdx = i; extDb = g;
-                }
+            {   // Gipfel zwischen letztem Wendepunkt und hier: bis dahin Attack
+                const int peak = extremeIn (lastTurnIdx, i, true);
+                if (lastTurn >= 0)
+                    fillSegment (segStart, peak, 1);
+                segStart = peak;
             }
+            lastTurn = turn;
+            lastTurnIdx = i;
         }
         // Letzter, noch laufender Abschnitt
-        if (dir == 0)      fill (0, numCols - 1, 0);
-        else if (dir > 0)  { fill (segStart, extIdx, 1); fill (extIdx + 1, numCols - 1, 0); }
-        else               fill (segStart, numCols - 1, 2);
+        if (lastTurn > 0)       fillSegment (segStart, extremeIn (lastTurnIdx, numCols - 1, true), 1);
+        else if (lastTurn < 0)  fillSegment (segStart, extremeIn (lastTurnIdx, numCols - 1, false), 2);
 
         // Ohne Absenkung keine Farbe
         for (int i = 0; i < numCols; ++i)
@@ -275,12 +292,23 @@ void WaveformScope::paint (juce::Graphics& g)
 
         // Gelbe Markierung: hier hat der Audio-Teil einen Schlag erkannt.
         // (Waehrend Protect laeuft, wird kein neuer Schlag erkannt.)
+        // Gezeichnet wird sie dort, wo der zugehoerige (blaue) Attack beginnt: Bei langem
+        // Attack ist ein Schlag erst sicher, wenn die Kurve schon ein Stueck gestiegen ist.
         if (isLayerVisible (layerHit))
             for (int i = 1; i < numCols; ++i)
             {
                 if (! history[(size_t) ((writeIndex + i) % numCols)].hitTrigger)
                     continue;
-                const float x = area.getX() + (float) i * colW;
+                int prevTurn = i - 1;
+                while (prevTurn > 0 && history[(size_t) ((writeIndex + prevTurn) % numCols)].grTurn == 0)
+                    --prevTurn;
+                int nextTurn = i + 1;
+                while (nextTurn < numCols - 1 && history[(size_t) ((writeIndex + nextTurn) % numCols)].grTurn == 0)
+                    ++nextTurn;
+                int mark = i;   // Beginn des blauen Abschnitts, der zu diesem Schlag gehoert
+                for (int k = prevTurn; k <= nextTurn; ++k)
+                    if (phases[(size_t) k] == 1) { mark = k; break; }
+                const float x = area.getX() + (float) mark * colW;
                 g.setColour (Colours::hit);
                 g.drawLine (x, grLane.getY(), x, grLane.getBottom(), 1.5f);
                 juce::Path marker;   // kleines Dreieck oben

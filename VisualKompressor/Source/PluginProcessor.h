@@ -17,6 +17,8 @@ struct ScopeFrame
                                   // > 0 = Kompressor packt zu (Attack), < 0 = laesst los (Release)
     bool  hitTrigger      = false;  // in diesem Abschnitt wurde ein Schlag erkannt (Protect startet)
     bool  protectActive   = false;  // Protect-Zeit lief
+    signed char grTurn    = 0;      // +1 = GR-Kurve beginnt zu steigen (Attack, Tal liegt davor),
+                                    // -1 = Attack vorbei (Gipfel oder Plateau liegt davor)
 };
 
 //==============================================================================
@@ -186,19 +188,26 @@ public:
         return (1.0f - std::pow (0.1f, 1.0f - n)) / (1.0f - n) / ln10;
     }
 
-    // Referenz-Abstand (dB), auf den der Restweg normiert wird
-    static constexpr float shapeReferenceDb = 10.0f;
-
     // Ein Schritt der Huellkurve: welcher Anteil des Restwegs in diesem Sample?
-    // rate = 1 - Koeffizient (wie beim klassischen 1-Pol-Glaetter)
-    static float shapedFraction (float distanceDb, float rate, float n, float rateScale) noexcept
+    // rate = 1 - Koeffizient (wie beim klassischen 1-Pol-Glaetter).
+    // Der Restweg wird auf den Weg zu Beginn der Bewegung (referenceDb) bezogen. So dauert
+    // ein Attack/Release mit Kurvenform gleich lang, egal ob 3 dB oder 25 dB abgesenkt wird.
+    static float shapedFraction (float distanceDb, float referenceDb, float rate, float n, float rateScale) noexcept
     {
-        const float q = juce::jmax (1.0e-4f, std::abs (distanceDb) / shapeReferenceDb);
+        const float q = juce::jmax (1.0e-4f, std::abs (distanceDb) / juce::jmax (1.0e-3f, referenceDb));
         return juce::jmin (1.0f, rate * rateScale * std::pow (q, n - 1.0f));
     }
 
     // Wie breit das Knie bei diesem Typ wirklich ist (Audio UND Kurve nutzen das)
     static float effectiveKneeDb (int typeIndex, float kneeDb) noexcept;
+
+    // Ab wie viel dB Umkehr eine GR-Kurve von "steigt" auf "faellt" wechselt (und umgekehrt).
+    // Gemeinsam fuer Schlag-Erkennung (Audio) und Attack/Release-Farben (Anzeige).
+    static float turnHysteresisDb (float grDb) noexcept   { return 0.2f + 0.08f * grDb; }
+    // Steigt die GR-Kurve so viele Spalten (0.1 s) lang nicht mehr nennenswert, ist der
+    // Attack vorbei (Plateau, z. B. Dauerton). Ein weiterer Anstieg ist dann ein neuer Schlag.
+    static constexpr int grStallColumns = 15;
+    static bool grProgress (float g, float refDb) noexcept { return g > refDb + 0.3f * turnHysteresisDb (refDb); }
 
     // --- Daten fuer die Anzeigen (Audio-Thread schreibt, GUI liest) -----------
     // Alles laeuft ueber diese eine lock-freie Warteschlange: Wellenform,
@@ -218,15 +227,26 @@ private:
     int    lastType   = 0;
 
     // Protect: Schlag-Erkennung und Sperrzeit
-    static constexpr float hitThresholdDb = 1.0f;   // so viel mehr Absenkung gewuenscht = neuer Schlag
     int    protectSamples     = 0;
     int    protectSamplesLeft = 0;
-    int    samplesSinceHit    = 0;
+    int    samplesSinceHit    = 1 << 30;
     int    hitCaptureSamples  = 0;
     int    hitRiseSamples     = 0;
-    int    hitSettleSamples   = 0;
-    int    samplesBelow       = 0;
-    bool   hitActive          = false;   // der zuletzt erkannte Schlag laeuft noch
+    bool   grRising           = false;   // GR-Kurve steigt gerade (Attack)
+    float  grExtremeDb        = 0.0f;    // letzter Gipfel bzw. letztes Tal der GR-Kurve
+    float  grStallRefDb       = 0.0f;    // Plateau-Erkennung waehrend eines Anstiegs
+    int    grStallCount       = 0;
+    int    detectorHoldSamples = 480;
+    float  detectorDecayCoeff  = 0.99f;
+    float  holdPeak (float x, float& held, int& holdLeft) const noexcept;
+    float  shapeRefDb         = 0.0f;    // Weg zu Beginn der aktuellen Attack-/Release-Bewegung
+    bool   envAttacking       = false;
+    float  detectorHeld       = 0.0f;    // Spitzenwert-Halter vor der Kennlinie (siehe processBlock)
+    int    detectorHoldLeft   = 0;
+    float  feedbackHeld       = 0.0f;
+    int    feedbackHoldLeft   = 0;
+    std::array<float, 4> grHold {};       // letzte GR-Spalten fuer die Schlag-Erkennung
+    int    grHoldPos          = 0;
     float  hitCapDb           = 0.0f;
 
     // Pro Kanal: DC-Filter nach der Saettigung und Tiefpass fuer Vintage
